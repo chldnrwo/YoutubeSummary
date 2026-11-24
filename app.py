@@ -3054,6 +3054,16 @@ def main():
             label_visibility="collapsed"
         )
         
+        # 분석 방식 선택 UI (자동 분석 기본값)
+        selected_pipeline_mode = st.radio(
+            "⚙️ 분석 방식 선택",
+            options=["자동 분석 (기본값)", "빠른 분석 (A안)", "심층 분석 (D안)"],
+            index=0,
+            horizontal=True,
+            help="• 자동 분석 (기본값): 자막 15,000자 이상 시 D안 심층 분석, 미만 시 A안 빠른 분석 자동 선택\n• 빠른 분석 (A안): 자막 길이와 관계없이 핵심 요약 리포트 생성\n• 심층 분석 (D안): 팩트와 수치, 반대 관점을 정밀 보존하는 주제별 마스터 리포트 생성",
+            key="direct_url_pipeline_mode"
+        )
+        
         col_model, col_btn = st.columns([4, 1])
         with col_model:
             # Qwen API 키가 있으면 Qwen 옵션도 표시
@@ -3111,11 +3121,14 @@ def main():
                     elif "2.5 Flash" in selected_model_option or "고품질" in selected_model_option:
                         force_model_val = "gemini-2.5-flash"
                         
+                    video_meta = {"video_id": video_id}
                     title, category, analysis_result, model_name = analyze_with_gemini(
                         transcript, 
                         st.session_state['api_key'],
                         force_model=force_model_val,
-                        qwen_api_key=st.session_state.get('qwen_api_key', '')
+                        qwen_api_key=st.session_state.get('qwen_api_key', ''),
+                        pipeline_mode=selected_pipeline_mode,
+                        video_meta=video_meta
                     )
                 
                 # 1. YouTube Data API로 정확한 채널명 및 게시일 가져오기 시도
