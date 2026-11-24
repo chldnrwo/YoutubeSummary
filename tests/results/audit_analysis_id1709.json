@@ -1,0 +1,403 @@
+{
+  "cost_comparison": {
+    "model_rates": {
+      "input_per_1m": 0.25,
+      "output_per_1m": 1.5,
+      "usd_krw_rate": 1350.0
+    },
+    "a_plan": {
+      "calls": 1,
+      "in_tokens": 24664,
+      "out_tokens": 1250,
+      "cost_usd": 0.008041,
+      "cost_krw": 10.85535,
+      "char_count": 2019
+    },
+    "b_plan": {
+      "calls": 2,
+      "in_tokens": 26033,
+      "out_tokens": 2773,
+      "cost_usd": 0.01066775,
+      "cost_krw": 14.401462500000001,
+      "char_count": 2520
+    },
+    "c_plan_generation_only": {
+      "calls": 1,
+      "in_tokens": 8535,
+      "out_tokens": 1319,
+      "cost_usd": 0.00411225,
+      "cost_krw": 5.551537499999999,
+      "body_char_count": 2094,
+      "total_char_count": 2094
+    },
+    "c_plan_full_pipeline": {
+      "calls": 5,
+      "in_tokens": 35739,
+      "out_tokens": 8870,
+      "cost_usd": 0.022239750000000003,
+      "cost_krw": 30.023662500000004,
+      "body_char_count": 2094,
+      "total_char_count": 2094
+    },
+    "d_plan_generation_only": {
+      "calls": 4,
+      "in_tokens": 14072,
+      "out_tokens": 4181,
+      "cost_usd": 0.0097895,
+      "cost_krw": 13.215824999999999,
+      "body_char_count": 7185,
+      "total_char_count": 10177
+    },
+    "d_plan_full_pipeline": {
+      "calls": 8,
+      "in_tokens": 41276,
+      "out_tokens": 11732,
+      "cost_usd": 0.027916999999999997,
+      "cost_krw": 37.687949999999994,
+      "body_char_count": 7185,
+      "total_char_count": 10177
+    }
+  },
+  "metrics_audit": [
+    {
+      "id": "M01",
+      "name": "인버스 수익률",
+      "val": "7%",
+      "quote": "물론 인버스는 월요일에 들고 있었으니까 한 7% 정도 수익이 났는데 그거 뭐 7만 원밖에 안 됩니다.",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "정상"
+    },
+    {
+      "id": "M02",
+      "name": "코스피 고점 대비 하락폭",
+      "val": "9,385(고점) -> 7,475(현재)",
+      "quote": "여기 고점 대비는 9,385니까 고점이 코스피 지금 7,475니까 생각보다 굉장히 많이 하락해 있는 상황입니다.",
+      "found_quote": true,
+      "in_d_body": false,
+      "issue_type": "정상",
+      "notes": "정상: 코스피 고점 9,385 -> 7,475 낙폭. 본문 정확히 서술."
+    },
+    {
+      "id": "M03",
+      "name": "코스닥 지수",
+      "val": "837",
+      "quote": "700이면 좀 지금 837이니까 137포인트 남았으니까 한 10 17 18% 정도 되네요.",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "정상"
+    },
+    {
+      "id": "M04",
+      "name": "코스피 연간 등락률",
+      "val": "70%",
+      "quote": "코스피는이 정 70% 괜찮아.",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "정상"
+    },
+    {
+      "id": "M05",
+      "name": "코스닥 연간 등락률",
+      "val": "-9%",
+      "quote": "코스닥은 -9%인데 이것도 코스닥 다온 거예요.",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "정상"
+    },
+    {
+      "id": "M06",
+      "name": "S&P 500 및 나스닥 연간 등락률",
+      "val": "10%대",
+      "quote": "SMP 500 나스닥은 이제 10% 대친구들도 올해 못 갈 겁니다.",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "방향_왜곡",
+      "notes": "⚠️ 치명적 왜곡: 원문은 '10%대조차 올해 못 갈 것'이라는 비관론인데 리포트는 '10%대 연간 상승률 전망'으로 정반대 해석!"
+    },
+    {
+      "id": "M07",
+      "name": "주간 삼성전자 하락률",
+      "val": "-7%",
+      "quote": "주관 삼성전자 -7%뭐 스퀘어 11% 이총 친구도 SDM 다 마이너스고",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "정상"
+    },
+    {
+      "id": "M08",
+      "name": "주간 삼성전기 하락률",
+      "val": "20%",
+      "quote": "주관 삼성전자 -7%뭐 스퀘어 11% 이총 친구도 SDM 다 마이너스고",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "인용구_오류",
+      "notes": "⚠️ 인용구 복사 오류: C2 인용구에 M07(삼성전자 -7%) 내용이 복사됨. 실제 원문은 '삼성 전기가 이제 주봉인데 이번 주에 20%나 빠졌네요.'가 별도 존재."
+    },
+    {
+      "id": "M09",
+      "name": "삼성전자 주가",
+      "val": "28만 5,000원",
+      "quote": "삼성 전자는 28만5,000원입니다.",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "정상"
+    },
+    {
+      "id": "M10",
+      "name": "SK하이닉스 주가",
+      "val": "218만 원",
+      "quote": "그리고 SK 하이닉스는 218만 원입니다.",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "정상"
+    },
+    {
+      "id": "M11",
+      "name": "SK하이닉스 ADR 공모가",
+      "val": "1949달러",
+      "quote": "사실 SK 하이닉스 ADR 공모가요 확정됐죠. 1949달러로.",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "외부사실_불일치",
+      "notes": "⚠️ 영상 발언 vs 외부 사실 충돌: 영상 발언은 '1949달러', SEC 공식 자료는 '149달러'. 발언자의 착오/오류."
+    },
+    {
+      "id": "M12",
+      "name": "인도네시아 자카르타 종합지수 하락률",
+      "val": "33%",
+      "quote": "그때가 9,200포인트 정도였는데 지금 5,900포인트입니다. 33% 하락한 거고요.",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "정상"
+    },
+    {
+      "id": "M13",
+      "name": "인도네시아 루피아 환율",
+      "val": "18,000 루피아 (1달러당)",
+      "quote": "인도네시아 루피아는 18,000 루피아 우리보다 더하죠. 1달러가 18,000 루피아인 거야.",
+      "found_quote": false,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "인용구 띄어쓰기 차이: 원문 '18,000 루피아' 정상 존재."
+    },
+    {
+      "id": "M14",
+      "name": "인도네시아 루피아 절하율",
+      "val": "6%",
+      "quote": "2026년에 인도네시아 루피는 첫날 작년 12월 30일에 비해서 6% 약해졌고",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "정상"
+    },
+    {
+      "id": "M15",
+      "name": "태국 바트 절하율",
+      "val": "6%",
+      "quote": "태국 바트가 갑자기 약해져 가지고 좀 6% 약해졌습니다.",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "정상"
+    },
+    {
+      "id": "M16",
+      "name": "골드 가격 (최고점)",
+      "val": "5,600달러",
+      "quote": "5,000달러 넘었었죠. 그 5,600달이 언제냐면 1월 30날.",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "정상"
+    },
+    {
+      "id": "M17",
+      "name": "골드 가격 (현재)",
+      "val": "4,000달러 초반",
+      "quote": "금이 그때부터 쭉 하락해서 지금 4,000달러 초반인데",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "정상"
+    },
+    {
+      "id": "M18",
+      "name": "원달러 환율 전망",
+      "val": "1,400원대 초",
+      "quote": "다음 주에는 원달러 환율이 1,400원대 초까지 내려갈 수도 있습니다.",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "정상"
+    },
+    {
+      "id": "M19",
+      "name": "코스피 주간 하락률",
+      "val": "7%",
+      "quote": "주관으로 코스피가 7%를 하락했죠.",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "정상"
+    },
+    {
+      "id": "M20",
+      "name": "한화오션 주간 하락률",
+      "val": "23%",
+      "quote": "한화 이거 좀 봐야겠어요. 주간으로 23% 빠진 걸 봐야겠어요.",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "정상"
+    },
+    {
+      "id": "M21",
+      "name": "삼성전기 주간 하락률",
+      "val": "20%",
+      "quote": "삼성 전기가 이제 주봉인데 이번 주에 20%나 빠졌네요.",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "정상"
+    },
+    {
+      "id": "M22",
+      "name": "엔화 환율",
+      "val": "161엔, 162엔",
+      "quote": "이게 엔이에요. 얘는 일본 엔화가 161 162라서 요게 언제냐면 93년도입니다. 93년부터 지금까지 N이 일본 N이 제일 약한 시기예요.",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "정상"
+    },
+    {
+      "id": "M23",
+      "name": "엔화 환율 전망치",
+      "val": "145엔",
+      "quote": "엔화가 지금 161엔인데 어느 순간 145 여기 145까지 가하면 그러면 바로 동남아시아 환율을 받는데이 동남아시아 돈이 더 약해져.",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "정상"
+    },
+    {
+      "id": "M24",
+      "name": "황금양모 기사단 창설 연도",
+      "val": "1430년",
+      "quote": "1430년에는이 아까 말한 그 양털 황금 양모이 훔친이 이하손을 기리는 기사단을 만듭니다.",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "정상"
+    },
+    {
+      "id": "M25",
+      "name": "주요 경제 위기 발생 연도",
+      "val": "82년, 94년, 97년, 2002년, 2008년",
+      "quote": "그래서 뭐 그런 것들이 82년 라틴아메리카 위치 94년 멕시코 페소 위기 97년 아시아 외기 우리가 굉장히 많이 어떤 절감한 외한 위기죠 2002년 아르헨티나 위기... 2008년 금융 위기.",
+      "found_quote": true,
+      "in_d_body": true,
+      "issue_type": "정상",
+      "notes": "정상: 82, 94, 97, 2002, 2008 위기 연도 본문 전원 서술."
+    }
+  ],
+  "claims_audit": [
+    {
+      "id": "A01",
+      "claim": "60일 이동평균선을 하회하고 5일 이동평균선이 60일선을 하향 돌파하여 하락 모멘텀이 강함",
+      "speaker": "",
+      "stance": "전문가 전망",
+      "found_quote": false,
+      "in_d_body": true
+    },
+    {
+      "id": "A02",
+      "claim": "주식이 빠지면 원달러 환율은 오히려 하락(원화 강세)하는 아이러니한 현상 발생",
+      "speaker": "",
+      "stance": "전문가 전망",
+      "found_quote": true,
+      "in_d_body": true
+    },
+    {
+      "id": "A03",
+      "claim": "코스닥은 당분간 매수 금지, 700포인트 도달 시 매수 고려",
+      "speaker": "",
+      "stance": "전문가 전망",
+      "found_quote": true,
+      "in_d_body": true
+    },
+    {
+      "id": "A04",
+      "claim": "당분간 코스닥 개별 종목은 보지 않는 것이 좋음",
+      "speaker": "",
+      "stance": "전문가 전망",
+      "found_quote": true,
+      "in_d_body": true
+    },
+    {
+      "id": "A05",
+      "claim": "인도네시아가 경제적 트리거가 될 수 있음",
+      "speaker": "",
+      "stance": "전문가 전망",
+      "found_quote": true,
+      "in_d_body": true
+    },
+    {
+      "id": "A06",
+      "claim": "한국은행이 금리를 인상할 가능성이 있음",
+      "speaker": "",
+      "stance": "전문가 전망",
+      "found_quote": true,
+      "in_d_body": true
+    },
+    {
+      "id": "A07",
+      "claim": "한국 시장은 이미 금리 인상을 선반영했으므로 실제 인상 시 충격은 단기적일 것",
+      "speaker": "",
+      "stance": "전문가 전망",
+      "found_quote": true,
+      "in_d_body": true
+    },
+    {
+      "id": "A08",
+      "claim": "중앙은행의 금리 인상 조치가 원화 가치 상승에 대한 믿음을 주면 외국인 자금이 유입될 수 있음",
+      "speaker": "",
+      "stance": "전문가 전망",
+      "found_quote": true,
+      "in_d_body": true
+    },
+    {
+      "id": "A09",
+      "claim": "금 선물이나 펀드는 실물이 아니므로 금 투자 시 '골드바'를 사는 것이 유일한 옳은 방법임",
+      "speaker": "",
+      "stance": "진행자 의견",
+      "found_quote": true,
+      "in_d_body": false
+    },
+    {
+      "id": "A10",
+      "claim": "선진국이 저금리로 유동성을 공급해 자산을 부풀린 뒤, 금리를 올려 유동성을 회수하며 신흥국의 자산을 약탈하는 전통",
+      "speaker": "",
+      "stance": "전문가 전망",
+      "found_quote": false,
+      "in_d_body": true
+    },
+    {
+      "id": "A11",
+      "claim": "97년 IMF 당시와 비교해 현재 한국 경제는 매우 탄탄한 골격과 근력을 갖추고 있음",
+      "speaker": "",
+      "stance": "진행자 의견",
+      "found_quote": false,
+      "in_d_body": true
+    }
+  ]
+}
