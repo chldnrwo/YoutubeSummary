@@ -94,4 +94,4 @@
 - (Step 5) 9a8fa9f feat(web): React+Vite+TanStack Query 프론트엔드
 - (Step 6) 8ce7a08 test: 마이그레이션 검증 결과
 - (Step 7) fe006b7 docs(deploy): 배포 파일 초안·전환 런북
-- (Step 8) 독립 리뷰 보완 (아래 커밋 참고: `git log --oneline fe006b7..HEAD`)
+- (Step 8) 2aa1e54 fix: 독립 코드 리뷰 보완 (ADR-019)
