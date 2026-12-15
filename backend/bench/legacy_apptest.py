@@ -129,10 +129,16 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--repeat", type=int, default=5)
     ap.add_argument("--fresh", action="store_true")
+    ap.add_argument("--migrate", action="store_true", help="벤치 DB에 backend 마이그레이션(인덱스) 적용")
+    ap.add_argument("--out", default="legacy_app_latency.json")
     args = ap.parse_args()
     prepare(args.fresh)
+    if args.migrate:
+        from backend.core.migrations import migrate
+        migrate(BENCH_DIR / "insights.db")
     result = run(args.repeat)
-    out = REPO_ROOT / "docs" / "migration" / "baseline" / "legacy_app_latency.json"
+    result["migrated"] = args.migrate
+    out = REPO_ROOT / "docs" / "migration" / "baseline" / args.out
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(result, ensure_ascii=False, indent=2))

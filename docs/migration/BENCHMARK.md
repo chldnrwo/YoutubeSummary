@@ -52,5 +52,27 @@ RAG: 15개 질의 모두 답변을 생성했습니다. 질의별 hybrid top30과
 | RAG 첫 토큰 (live, 참고) | < 3s |
 | 품질 | 위 3절의 지표가 기준선과 동등 이상 |
 
-## 5. 마이그레이션 후 측정
+## 5. Step 1 결과: DB 인덱스·통계만 적용 (레거시 앱, 코드 변경 없음)
+도구: `legacy_apptest --repeat 5 --fresh --migrate` → `baseline/legacy_app_latency_step1.json`
+
+| 항목 | Step 0 p50 / p95 | Step 1 p50 / p95 |
+|---|---|---|
+| 메뉴 전환 전체 | 424 / 10,474ms | 335 / 600ms |
+| 메뉴: 위키 | 10,474 / 10,742ms | 600 / 657ms |
+| 메뉴: 요약 데이터 | 788 / 855ms | 522 / 561ms |
+| 사이드바 항목 클릭 | 564 / 568ms | 366 / 468ms |
+| 초기 렌더(웜) | 752ms | 639ms |
+
+쿼리 단위 (운영 사본):
+
+| 쿼리 | 이전 | 이후 |
+|---|---|---|
+| wiki.get_channel_summary (채널 68개, N+1) | 8,049ms | 21ms |
+| wiki.get_wiki_entities(limit 500) | 1,003ms | 38ms |
+| 사이드바 목록 (insights 3,736건) | 110ms | 7ms |
+| wiki.get_all_claims(limit 100) | 234ms | 383ms (집계 쿼리 특성. 신규 API에서 별도로 최적화) |
+
+남은 지연(약 300ms)은 Streamlit 전체 리런 자체의 비용입니다. 이것은 Step 4~5의 구조 전환으로 해결합니다.
+
+## 6. 마이그레이션 후 측정
 (Step 6에서 기록)

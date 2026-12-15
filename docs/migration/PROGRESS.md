@@ -17,7 +17,7 @@
 
 ## 단계 체크리스트
 - [x] Step 0: 문서 뼈대, 레거시 로더, 앱 자체 지연 기준선, live 품질 기준선
-- [ ] Step 1: DB 계층 (WAL, 인덱스, 1회성 스키마 마이그레이션, 위키 N+1 해소)
+- [x] Step 1: DB 계층 (WAL, 인덱스, 1회성 스키마 마이그레이션, 위키 결정적 정렬) — 위키 10.5s→0.6s
 - [ ] Step 2: 서비스 계층 분리 + Frozen 검사 도구
 - [ ] Step 3: 영속 작업 큐 + Worker + Chroma 동시성
 - [ ] Step 4: FastAPI (인증, CSRF, 권한, 라우터)
@@ -26,16 +26,21 @@
 - [ ] Step 7: 배포 준비 문서 (실행 금지)
 
 ## 현재 단계
-Step 1 시작 전
+Step 2 시작 전
 
 ## 다음 작업
-- `backend/core/db.py`, `backend/core/config.py`, `backend/core/migrations.py` 작성
-- 위키 조회의 N+1 쿼리 해소(`wiki.get_channel_summary` 등). 추출 로직은 Frozen
+- `backend/services/*`로 app.py의 비UI 로직 이동 (Frozen은 바이트 동일)
+- `backend/tools/check_frozen.py` 작성 (main 브랜치 원본과 비교)
+- app.py가 services를 import하도록 정리하고, 레거시 AppTest 스모크로 회귀 확인
+
+## 테스트 실행
+- `PYTHONUTF8=1 .venv/Scripts/python.exe -m pytest` (backend/tests만 수집. tests/는 live 실험 스크립트라 제외)
 
 ## 미해결 이슈 / 메모
-- 레거시 위키 메뉴 전환에 10.5초가 걸림 → Step 1에서 원인 쿼리를 프로파일링
+- wiki.get_all_claims 383ms(53k 주장 집계) → 신규 API에서 날짜 인덱스 우선 쿼리로 최적화
 - requirements.txt 버전이 고정되어 있지 않음(chromadb 등) → Step 7에서 lock 파일 검토
 - 운영 Python 버전 미확인(3.12 이상이어야 retrieval.py가 동작)
 
 ## 커밋 로그
-- (Step 0) docs: 마이그레이션 문서 및 성능·품질 기준선
+- (Step 0) 6a9e7a3 docs: 마이그레이션 문서 및 성능·품질 기준선
+- (Step 1) perf(db): WAL·인덱스·1회성 스키마 마이그레이션

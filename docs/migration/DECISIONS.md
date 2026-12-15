@@ -21,3 +21,18 @@
 ## ADR-004 기준선 측정 방식
 - 레거시 앱 자체 지연은 Streamlit AppTest로 측정합니다. 가짜 자격증명(만료일 2099)과 세션 상태 주입을 써서 외부 API 호출이 0건입니다. 브라우저로 측정하려면 OAuth 로그인이 필요해 제외했습니다.
 - `app.py`는 import하면 UI가 실행되므로, 원본 함수는 AST로 추출해 실행합니다(`backend/tools/legacy_loader.py`).
+
+## ADR-005 SQLite PRAGMA: WAL 사용, foreign_keys는 OFF 유지
+- WAL은 마이그레이션 시 DB 파일에 영구 설정합니다. 레거시 앱과 호환되며, 읽기와 쓰기가 서로를 막지 않습니다.
+- `foreign_keys`는 레거시가 OFF로 운영해 왔습니다. ON으로 바꾸면 기존 고아 레코드와 CASCADE 동작 차이 때문에 결과가 달라질 수 있어 OFF를 유지합니다. 참조 무결성은 서비스 계층에서 처리합니다.
+- 연결마다 `busy_timeout=5000`, `synchronous=NORMAL`을 적용합니다(`backend/core/db.py`).
+
+## ADR-006 위키 조회 쿼리에 보조 정렬 키 추가
+- **맥락**: `ORDER BY mention_count DESC` 등 1차 키만 있는 정렬은 동점 순서가 실행 계획에 따라 달라집니다. 인덱스를 추가하자 동점 순서와 LIMIT 경계 항목이 바뀌었습니다. 레거시 자체도 쿼리마다 순서가 일관되지 않았습니다(id 오름차순인 경우와 내림차순인 경우 혼재).
+- **결정**: `wiki.py`의 조회 함수 7곳에 보조 키(id 또는 channel_title)를 명시해 결과를 결정적으로 만듭니다. 관측된 레거시 순서를 최대한 따랐습니다. 엔터티 주장은 id DESC, 전체 주장은 id ASC입니다. 위키 추출 로직(Frozen)은 손대지 않았습니다.
+- **검증**: `test_wiki_queries_deterministic_and_fast`는 인덱스 유무와 관계없이 결과가 완전히 같은지 확인합니다. `test_wiki_queries_semantically_equal_to_legacy`는 main 브랜치 원본과 비교해 1차 키 순서와 동점 그룹의 행 집합이 같은지 확인합니다.
+
+## ADR-007 인덱스 전략: 좁은 커버링 인덱스
+- **맥락**: insights 행은 자막(평균 수만 자) 때문에 overflow 페이지를 가집니다. `transcript` 뒤에 있는 컬럼(created_at, user_id, published_at 등)을 읽을 때마다 overflow 체인을 따라가야 해서 비용이 큽니다.
+- **결정**: 목록용 커버링 인덱스(`idx_insights_meta`)와 조인용 좁은 인덱스(`idx_insights_id_pub (id, published_at)`)를 만들고, `ANALYZE` 통계를 생성합니다. 넓은 커버링 인덱스는 SQLite 플래너가 rowid 조회보다 선호하지 않아 효과가 없었습니다.
+- **결과**: 쿼리 코드를 바꾸지 않고 레거시 위키 전환이 10.5초에서 0.6초로 줄었습니다.

@@ -1,0 +1,120 @@
+"""
+스키마 마이그레이션 (추가만 허용 — 기존 테이블·컬럼 삭제/변경 금지)
+
+프로세스 시작 시 1회 `migrate(db_path)`를 호출합니다. 적용 이력은 schema_migrations 테이블에 기록됩니다.
+레거시 Streamlit 앱과 같은 DB를 공유해도 안전합니다 (신규 인덱스·테이블만 추가).
+
+실행: python -m backend.core.migrations [db_path]
+"""
+from __future__ import annotations
+
+import sqlite3
+import sys
+import time
+from pathlib import Path
+from typing import Callable
+
+from backend.core.db import connect
+
+BASELINE_SQL = Path(__file__).with_name("schema_baseline.sql")
+
+
+def _m001_baseline(conn: sqlite3.Connection) -> None:
+    """운영 스키마 기준선 (신규 DB에서만 실제로 생성됨)"""
+    conn.executescript(BASELINE_SQL.read_text(encoding="utf-8"))
+
+
+def _m002_read_indexes(conn: sqlite3.Connection) -> None:
+    """
+    조회 성능 인덱스 (BENCHMARK.md Step 1 참고)
+    insights 행은 자막(transcript)이 커서 overflow 페이지를 가지므로,
+    목록·조인에 필요한 메타데이터만 담은 커버링 인덱스로 본문 접근을 피합니다.
+    """
+    stmts = [
+        # 사이드바·목록: WHERE user_id ORDER BY created_at (커버링)
+        "CREATE INDEX IF NOT EXISTS idx_insights_meta ON insights(user_id, created_at, id, video_id, video_url, title, published_at, category, channel_title)",
+        # 조인 시 id → published_at (커버링). 플래너는 좁은 인덱스만 rowid 조회 대신 선택함
+        "CREATE INDEX IF NOT EXISTS idx_insights_id_pub ON insights(id, published_at)",
+        # 위키 채널 요약
+        "CREATE INDEX IF NOT EXISTS idx_insights_user_channel_pub ON insights(user_id, channel_title, published_at)",
+        "CREATE INDEX IF NOT EXISTS idx_claims_channel_date ON wiki_claims(channel_title, source_date)",
+        "CREATE INDEX IF NOT EXISTS idx_claims_channel_sent ON wiki_claims(channel_title, sentiment)",
+        "CREATE INDEX IF NOT EXISTS idx_claims_insight ON wiki_claims(insight_id)",
+        "CREATE INDEX IF NOT EXISTS idx_wiki_entities_user ON wiki_entities(user_id, entity_type)",
+        "CREATE INDEX IF NOT EXISTS idx_wce_entity ON wiki_claim_entities(entity_id)",
+        # 기타 사용자 범위 조회
+        "CREATE INDEX IF NOT EXISTS idx_rag_chat_session ON rag_chat_history(session_id, created_at)",
+        "CREATE INDEX IF NOT EXISTS idx_rag_sessions_user ON rag_sessions(user_id, updated_at)",
+        "CREATE INDEX IF NOT EXISTS idx_hidden_user ON hidden_videos(user_id)",
+        "CREATE INDEX IF NOT EXISTS idx_newspapers_user ON newspapers(user_id, created_at)",
+        "CREATE INDEX IF NOT EXISTS idx_stocks_user_type ON stocks(user_id, stock_type)",
+    ]
+    for s in stmts:
+        conn.execute(s)
+
+
+def _m003_analyze(conn: sqlite3.Connection) -> None:
+    """플래너 통계 (커버링 인덱스 선택에 필요)"""
+    conn.execute("ANALYZE")
+
+
+MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
+    (1, "baseline schema", _m001_baseline),
+    (2, "read indexes", _m002_read_indexes),
+    (3, "analyze", _m003_analyze),
+]
+
+
+def applied_versions(conn: sqlite3.Connection) -> set[int]:
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    return {r[0] for r in conn.execute("SELECT version FROM schema_migrations")}
+
+
+def register(version: int, name: str, fn: Callable[[sqlite3.Connection], None]) -> None:
+    """다른 모듈(작업 큐 등)이 마이그레이션을 추가할 때 사용"""
+    if any(v == version for v, _, _ in MIGRATIONS):
+        return
+    MIGRATIONS.append((version, name, fn))
+    MIGRATIONS.sort(key=lambda m: m[0])
+
+
+def migrate(db_path: Path | str, verbose: bool = False) -> list[int]:
+    """미적용 마이그레이션을 순서대로 적용하고 적용된 버전 목록을 반환합니다."""
+    conn = connect(db_path, row_factory=False)
+    try:
+        # WAL은 DB 파일에 영구 기록됨 (레거시 앱과 호환)
+        conn.execute("PRAGMA journal_mode = WAL")
+        done = applied_versions(conn)
+        newly = []
+        for version, name, fn in MIGRATIONS:
+            if version in done:
+                continue
+            t0 = time.perf_counter()
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                fn(conn)
+                conn.execute("INSERT INTO schema_migrations(version, name) VALUES (?, ?)", (version, name))
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+            newly.append(version)
+            if verbose:
+                print(f"[MIGRATE] v{version} {name}: {(time.perf_counter() - t0) * 1000:.0f}ms")
+        return newly
+    finally:
+        conn.close()
+
+
+if __name__ == "__main__":
+    from backend.core.config import get_settings
+
+    target = Path(sys.argv[1]) if len(sys.argv) > 1 else get_settings().db_path
+    print(f"[MIGRATE] 대상: {target}")
+    print(f"[MIGRATE] 적용: {migrate(target, verbose=True)}")

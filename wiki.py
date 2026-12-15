@@ -577,7 +577,7 @@ def get_wiki_entities(db_path: str, user_id: int, entity_type: str = None,
         query += " AND i.published_at >= ?"
         params.append(cutoff)
 
-    query += " GROUP BY e.id ORDER BY mention_count DESC LIMIT ?"
+    query += " GROUP BY e.id ORDER BY mention_count DESC, e.id LIMIT ?"
     params.append(limit)
 
     rows = conn.execute(query, params).fetchall()
@@ -611,7 +611,7 @@ def get_entity_detail(db_path: str, entity_id: int) -> dict | None:
         FROM insights i
         JOIN wiki_insight_entities wie ON i.id = wie.insight_id
         WHERE wie.entity_id = ?
-        ORDER BY i.published_at DESC
+        ORDER BY i.published_at DESC, i.id
         LIMIT 30
     """, (entity_id,)).fetchall()
     result['insights'] = [dict(i) for i in insights]
@@ -655,7 +655,7 @@ def get_claims_for_entity(db_path: str, entity_id: int, limit: int = 50) -> list
         JOIN wiki_claim_entities ce ON c.id = ce.claim_id
         JOIN insights i ON c.insight_id = i.id
         WHERE ce.entity_id = ?
-        ORDER BY c.source_date DESC
+        ORDER BY c.source_date DESC, c.id DESC
         LIMIT ?
     """, (entity_id, limit)).fetchall()
 
@@ -692,7 +692,7 @@ def get_all_claims(db_path: str, user_id: int, entity_type: str = None,
         query += " AND c.source_date >= ?"
         params.append(cutoff)
 
-    query += " GROUP BY c.id ORDER BY c.source_date DESC LIMIT ?"
+    query += " GROUP BY c.id ORDER BY c.source_date DESC, c.id LIMIT ?"
     params.append(limit)
 
     rows = conn.execute(query, params).fetchall()
@@ -711,7 +711,7 @@ def get_channel_summary(db_path: str, user_id: int) -> list[dict]:
         FROM insights
         WHERE user_id = ? AND channel_title IS NOT NULL
         GROUP BY channel_title
-        ORDER BY insight_count DESC
+        ORDER BY insight_count DESC, channel_title
     """, (user_id,)).fetchall()
 
     result = []
@@ -728,7 +728,7 @@ def get_channel_summary(db_path: str, user_id: int) -> list[dict]:
             WHERE i.channel_title = ? AND i.user_id = ?
               AND i.published_at >= date('now', '-30 days')
             GROUP BY e.id
-            ORDER BY cnt DESC
+            ORDER BY cnt DESC, e.id
             LIMIT 5
         """, (channel_name, user_id)).fetchall()
         data['recent_topics'] = [dict(t) for t in topics]
@@ -747,7 +747,7 @@ def get_channel_summary(db_path: str, user_id: int) -> list[dict]:
             SELECT claim_text, claim_type, sentiment, source_date
             FROM wiki_claims
             WHERE channel_title = ?
-            ORDER BY source_date DESC
+            ORDER BY source_date DESC, id
             LIMIT 5
         """, (channel_name,)).fetchall()
         data['recent_claims'] = [dict(c) for c in recent_claims]
