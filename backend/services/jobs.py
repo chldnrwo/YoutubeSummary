@@ -126,21 +126,25 @@ class LeaseLost(Exception):
 
 
 def checkpoint_in(conn: sqlite3.Connection, job_id: int, worker_id: str, patch: dict,
-                  progress: str | None = None) -> None:
-    """외부 트랜잭션 안에서 단계 산출물 병합 (DB 쓰기와 원자적으로 커밋)"""
+                  progress: str | None = None, drop: tuple[str, ...] = ()) -> None:
+    """외부 트랜잭션 안에서 단계 산출물 병합 (DB 쓰기와 원자적으로 커밋).
+    drop: 더 필요 없는 큰 산출물(예: 자막 전문)을 같은 트랜잭션에서 제거 (L5)"""
     row = conn.execute("SELECT steps_json FROM jobs WHERE id=? AND locked_by=? AND status='running'",
                        (job_id, worker_id)).fetchone()
     if not row:
         raise LeaseLost(job_id)
     steps = json.loads(row[0] or "{}")
     steps.update(patch)
+    for k in drop:
+        steps.pop(k, None)
     conn.execute("UPDATE jobs SET steps_json=?, progress=COALESCE(?, progress), updated_at=? WHERE id=?",
                  (json.dumps(steps, ensure_ascii=False), progress, time.time(), job_id))
 
 
-def checkpoint(db: Path, job_id: int, worker_id: str, patch: dict, progress: str | None = None) -> None:
+def checkpoint(db: Path, job_id: int, worker_id: str, patch: dict, progress: str | None = None,
+               drop: tuple[str, ...] = ()) -> None:
     with transaction(db) as conn:
-        checkpoint_in(conn, job_id, worker_id, patch, progress)
+        checkpoint_in(conn, job_id, worker_id, patch, progress, drop)
 
 
 def set_progress(db: Path, job_id: int, worker_id: str, progress: str) -> None:
@@ -152,7 +156,7 @@ def set_progress(db: Path, job_id: int, worker_id: str, progress: str) -> None:
 def complete(db: Path, job_id: int, worker_id: str, result: dict | None = None) -> bool:
     with transaction(db) as conn:
         cur = conn.execute("""UPDATE jobs SET status='done', result_json=?, error=NULL, locked_by=NULL, lease_until=NULL,
-                              finished_at=CURRENT_TIMESTAMP, updated_at=? WHERE id=? AND locked_by=? AND status='running'""",
+                              steps_json='{}', finished_at=CURRENT_TIMESTAMP, updated_at=? WHERE id=? AND locked_by=? AND status='running'""",
                            (json.dumps(result or {}, ensure_ascii=False), time.time(), job_id, worker_id))
         return cur.rowcount == 1
 
@@ -171,9 +175,32 @@ def fail(db: Path, job_id: int, worker_id: str, error: str, retryable: bool, bas
             conn.execute("""UPDATE jobs SET status='queued', error=?, locked_by=NULL, lease_until=NULL, run_after=?,
                             updated_at=? WHERE id=?""", (error[:2000], now + delay, now, job_id))
             return "queued"
-        conn.execute("""UPDATE jobs SET status='error', error=?, locked_by=NULL, lease_until=NULL,
+        # 최종 실패: 자막·분석 본문 같은 큰 산출물은 보존하지 않음 (L5)
+        conn.execute("""UPDATE jobs SET status='error', error=?, locked_by=NULL, lease_until=NULL, steps_json='{}',
                         finished_at=CURRENT_TIMESTAMP, updated_at=? WHERE id=?""", (error[:2000], now, job_id))
         return "error"
+
+
+def release(db: Path, worker_prefix: str) -> int:
+    """정상 종료 시 아직 실행 중인 이 Worker의 작업을 즉시 대기열로 돌려놓음.
+    중단된 시도는 횟수에 포함하지 않으며(attempts-1), 체크포인트부터 다른 Worker가 이어받음. 펜싱으로 늦은 쓰기는 무시됨."""
+    now = time.time()
+    with transaction(db) as conn:
+        cur = conn.execute("""UPDATE jobs SET status='queued', locked_by=NULL, lease_until=NULL, run_after=0,
+                              attempts=MAX(attempts-1, 0), updated_at=?
+                              WHERE status='running' AND substr(locked_by, 1, ?) = ?""",
+                           (now, len(worker_prefix), worker_prefix))
+        return cur.rowcount
+
+
+def purge(db: Path, done_days: int = 30, error_days: int = 90) -> int:
+    """작업 기록 보존 정책 (L5): 완료·취소 30일, 실패 90일 지난 행 삭제.
+    once 중복 방지 키(stocks:<날짜>)는 당일만 의미가 있으므로 이 기간이면 충분."""
+    with transaction(db) as conn:
+        cur = conn.execute("""DELETE FROM jobs WHERE
+            (status IN ('done','cancelled') AND finished_at < datetime('now', ?)) OR
+            (status = 'error' AND finished_at < datetime('now', ?))""", (f"-{done_days} days", f"-{error_days} days"))
+        return cur.rowcount
 
 
 # ---------------------------------------------------------------- 조회 (사용자 범위)

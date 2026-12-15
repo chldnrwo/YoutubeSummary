@@ -69,11 +69,39 @@ def _m005_fts_rebuild(conn: sqlite3.Connection) -> None:
         conn.execute(f"INSERT INTO {t}({t}) VALUES('rebuild')")
 
 
+def _m007_rag_citations(conn: sqlite3.Connection) -> None:
+    """RAG 답변의 인용(근거)을 대화 기록과 함께 저장 — 화면을 떠나거나 새로고침해도 유실되지 않게 (L3). ADD COLUMN만."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(rag_chat_history)")}
+    if "citations_json" not in cols:
+        conn.execute("ALTER TABLE rag_chat_history ADD COLUMN citations_json TEXT")
+
+
+def _m008_hidden_per_user(conn: sqlite3.Connection) -> None:
+    """hidden_videos의 video_id 전역 UNIQUE → (video_id, user_id) 복합 UNIQUE (ADR-016 제약 해소).
+    다른 사용자가 이미 숨긴 영상을 숨길 수 없던 문제를 해결. 행·id는 그대로 복사, 레거시 쿼리와 호환."""
+    # executescript는 진행 중인 트랜잭션을 커밋해 버리므로 문장을 하나씩 실행 (한 트랜잭션으로 원자적 적용)
+    for stmt in (
+        """CREATE TABLE hidden_videos_v8 (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            video_id TEXT NOT NULL,
+            hidden_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            user_id INTEGER REFERENCES users(id))""",
+        "INSERT INTO hidden_videos_v8 (id, video_id, hidden_at, user_id) SELECT id, video_id, hidden_at, user_id FROM hidden_videos",
+        "DROP TABLE hidden_videos",
+        "ALTER TABLE hidden_videos_v8 RENAME TO hidden_videos",
+        "CREATE UNIQUE INDEX ux_hidden_video_user ON hidden_videos(video_id, user_id)",
+        "CREATE INDEX IF NOT EXISTS idx_hidden_user ON hidden_videos(user_id)",
+    ):
+        conn.execute(stmt)
+
+
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "baseline schema", _m001_baseline),
     (2, "read indexes", _m002_read_indexes),
     (3, "analyze", _m003_analyze),
     (5, "fts rebuild", _m005_fts_rebuild),
+    (7, "rag citations", _m007_rag_citations),
+    (8, "hidden videos per user", _m008_hidden_per_user),
 ]
 
 

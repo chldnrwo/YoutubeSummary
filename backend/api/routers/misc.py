@@ -5,7 +5,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from backend.api.deps import current_user, get_app_settings
+from backend.api.deps import admin_user, current_user, get_app_settings
 from backend.core.config import Settings
 from backend.services import analysis, insights, newspapers
 from backend.services import jobs as jobq
@@ -16,7 +16,8 @@ router = APIRouter(prefix="/api", tags=["misc"])
 
 @router.get("/health")
 def health(settings: Settings = Depends(get_app_settings)):
-    return {"ok": True, "env": settings.app_env, "llm_mode": settings.llm_mode}
+    return {"ok": True, "env": settings.app_env, "llm_mode": settings.llm_mode,
+            "access_configured": settings.access_configured}
 
 
 @router.get("/newspapers")
@@ -58,7 +59,7 @@ class FactsheetIn(BaseModel):
 
 
 @router.put("/settings/factsheet")
-def put_factsheet(body: FactsheetIn, user: SessionUser = Depends(current_user)):
-    """레거시와 동일: 전역 파일 1개(분석 프롬프트에 포함). 키 입력 UI는 제거(서버 설정만 사용 — ADR-009)."""
+def put_factsheet(body: FactsheetIn, user: SessionUser = Depends(admin_user)):
+    """레거시와 동일: 전역 파일 1개(분석 프롬프트에 포함). 모든 사용자의 분석에 영향을 주므로 관리자만 변경 가능(L8). 키 입력 UI는 제거(서버 설정만 사용 — ADR-009)."""
     analysis.save_factsheet(body.content)
     return {"ok": True}

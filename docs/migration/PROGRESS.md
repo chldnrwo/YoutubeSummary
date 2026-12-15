@@ -26,10 +26,19 @@
 - [x] Step 7: 배포 준비 문서·파일 초안 (deploy/, RUNBOOK.md) — 적용은 승인 대기
 
 ## 현재 단계
-**Step 0~7 완료. 사용자 승인 대기** (main 병합·push·운영 배포는 승인 전 금지)
+**Step 0~7 완료 + 독립 리뷰 보완(Step 8) 완료. 사용자 승인 대기** (main 병합·push·운영 배포는 승인 전 금지)
+
+## Step 8: 독립 리뷰 보완 (Critical 0 / High 5 / Medium 6 / Low 8) — 상세: DECISIONS ADR-019
+- [x] H1 의존성 분리·고정 · H2 deploy.yml 수동 실행 전용 + ci.yml · H3 쿠키 분리(`ip_session`) · H4 하트비트·LeaseLost · H5 주식 전용 슬롯
+- [x] M1 CSP · M2 종료 유예/TimeoutStopSec · M3 상호 배타(`Conflicts=`)+`check_consistency` 도구 · M4 재시도 분류 · M5 합성 데이터 테스트 · M6 응답 재생 테스트(품질 동등성은 **미확정**으로 기록)
+- [x] L1 SSE 재연결 · L2 낙관적 업데이트 복구 · L3 RAG 저장·인용 · L4 삭제 경쟁 · L5 보존 정책 · L6 스케줄 복구 · L7 중복 제출 방지 · L8 허용 목록·관리자
+- [x] hidden_videos 격리(v8) 확인·수정 / RAG 첫 토큰은 범위 밖(검색 로직 무변경)
+- 검증: backend 117 테스트 통과(운영 사본 없이 87개), 프론트 vitest 19개·typecheck·build 통과, check_frozen 48개 동일
+- **사용자 설정 필요(운영 전환 전)**: `ALLOWED_CHANNEL_IDS`, `ADMIN_CHANNEL_IDS`(비면 운영 로그인 전부 거부), GitHub `production` 환경 Required reviewers
+- 한계: 브라우저 E2E는 없음(컴포넌트·API 테스트로 대체). requirements는 직접 의존성만 고정(전이 lock 아님)
 
 ## 승인이 필요한 결정
-1. main 병합 여부와 시점: 현행 deploy.yml이 main push 시 Streamlit을 자동 재시작함(RUNBOOK 0절)
+1. main 병합 여부와 시점: 이 브랜치의 deploy.yml은 수동 실행 전용이라 병합이 배포를 일으키지 않음(단, 병합 전 main의 구 정의는 push 시 자동 배포 — RUNBOOK 0절)
 2. 운영 전환 실행: RUNBOOK 1~5절. 서버 Python 3.12 확인 필요
 3. (선택) id861 품질 표본 추가 측정: live 분석 호출 추가 필요 (BENCHMARK 6.4)
 4. (선택) RAG 첫 토큰 개선: Frozen 검색 흐름 변경이 필요해 이번 범위 밖
@@ -69,11 +78,11 @@
 ## 미해결 이슈 / 메모
 - 피드 썸네일 등 외부 이미지는 i.ytimg.com 직접 로드(preconnect). Nginx CSP 작성 시 허용 필요
 - wiki.get_all_claims 383ms(53k 주장 집계) → 신규 API에서 날짜 인덱스 우선 쿼리로 최적화
-- requirements.txt 버전이 고정되어 있지 않음(chromadb 등) → Step 7에서 lock 파일 검토
+- requirements.txt는 직접 의존성을 고정함(ADR-019). 전이 의존성 lock은 필요 시 별도
 - 운영 Python 버전 미확인(3.12 이상이어야 retrieval.py가 동작)
 - 병행 운영 중 레거시 재분석·삭제는 FTS를 다시 어긋나게 함(ADR-013) → 런북에 명시
 - 로컬 Chroma 모드는 단일 프로세스 전용(ADR-011). 운영은 chroma 서버 유닛 필요
-- hidden_videos.video_id 전역 UNIQUE(레거시 스키마) — 다중 사용자 시 재구성 필요(ADR-016)
+- hidden_videos: v8에서 (video_id, user_id) 복합 UNIQUE로 해소(ADR-019)
 - 새 세션 쿠키는 httpOnly → 병행 운영 중 레거시 UI는 별도 로그인(ADR-014)
 
 ## 커밋 로그
@@ -84,4 +93,5 @@
 - (Step 4) e738fea feat(api): FastAPI 인증·CSRF·권한·라우터·RAG 스트리밍
 - (Step 5) 9a8fa9f feat(web): React+Vite+TanStack Query 프론트엔드
 - (Step 6) 8ce7a08 test: 마이그레이션 검증 결과
-- (Step 7) docs(deploy): 배포 파일 초안·전환 런북
+- (Step 7) fe006b7 docs(deploy): 배포 파일 초안·전환 런북
+- (Step 8) 독립 리뷰 보완 (아래 커밋 참고: `git log --oneline fe006b7..HEAD`)

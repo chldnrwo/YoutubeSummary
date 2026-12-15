@@ -93,7 +93,7 @@ def ask_stream(db: Path, chroma_path: Path, api_key: str, user_id: int, query: s
     이벤트 생성기 (동기). 백그라운드 스레드에서 원본 RAGAgent.answer를 실행합니다.
       {"type":"stage","stage":"search"} → {"type":"stage","stage":"answer"} → {"type":"delta","text":...}*
       → {"type":"done", answer, citations, retrieval_log, session_id, processing_time_ms}
-    저장은 레거시와 동일: 새 대화면 세션 생성(제목 = 질문 30자) 후 질문·답변 저장.
+    저장은 레거시와 동일(새 대화면 세션 생성, 제목 = 질문 30자 → 질문·답변 저장)하되 백그라운드 스레드가 수행하고 인용도 함께 저장.
     """
     from backend.services import rag_store
     from rag_agent import RAGAgent
@@ -101,40 +101,36 @@ def ask_stream(db: Path, chroma_path: Path, api_key: str, user_id: int, query: s
     install()
     history = rag_store.history(db, user_id, session_id, 50) if session_id else []
     events: queue.Queue = queue.Queue()
-    result: dict = {}
 
     def sink(text):
         events.put({"type": "stage", "stage": "answer"} if text is None else {"type": "delta", "text": text})
 
     def run():
+        """검색·답변·**저장**까지 이 스레드가 끝낸다. 클라이언트가 중간에 화면을 떠나(연결 종료) 이벤트를
+        아무도 읽지 않더라도 답변과 인용은 대화 기록에 남는다 (L3). LLM 호출은 이미 비용이 발생했기 때문."""
         _tls.sink = sink
         try:
             agent = RAGAgent(db_path=str(db), chroma_path=str(chroma_path), api_key=api_key, user_id=user_id)
-            result["response"] = agent.answer(query, filters=build_filters(category, period), chat_history=history)
+            resp = agent.answer(query, filters=build_filters(category, period), chat_history=history)
+            sid = session_id
+            if sid is None:
+                sid = rag_store.create_session(db, user_id, query[:30] + ("..." if len(query) > 30 else ""))
+            citations = [asdict(c) for c in resp.citations]
+            rag_store.save_chat(db, user_id, query, resp.answer, sid, citations)
+            events.put({"type": "done", "answer": resp.answer, "citations": citations,
+                        "retrieval_log": resp.retrieval_log, "confidence": resp.confidence,
+                        "processing_time_ms": resp.processing_time_ms, "session_id": sid})
         except Exception as e:  # 레거시: 화면에 오류 표시, 저장하지 않음
-            result["error"] = str(e)
+            events.put({"type": "error", "message": f"RAG 검색/답변 중 오류가 발생했습니다: {e}"})
         finally:
             _tls.sink = None
             events.put(None)
 
     t = threading.Thread(target=run, name="rag-answer", daemon=True)
+    t.start()  # 첫 이벤트를 보내기 전에 시작: 그 직후 연결이 끊겨도 답변 생성·저장은 끝까지 수행
     yield {"type": "stage", "stage": "search"}
-    t.start()
     while True:
         ev = events.get()
         if ev is None:
             break
         yield ev
-    t.join()
-
-    if "error" in result:
-        yield {"type": "error", "message": f"RAG 검색/답변 중 오류가 발생했습니다: {result['error']}"}
-        return
-    resp = result["response"]
-    sid = session_id
-    if sid is None:
-        sid = rag_store.create_session(db, user_id, query[:30] + ("..." if len(query) > 30 else ""))
-    rag_store.save_chat(db, user_id, query, resp.answer, sid)
-    yield {"type": "done", "answer": resp.answer, "citations": [asdict(c) for c in resp.citations],
-           "retrieval_log": resp.retrieval_log, "confidence": resp.confidence,
-           "processing_time_ms": resp.processing_time_ms, "session_id": sid}

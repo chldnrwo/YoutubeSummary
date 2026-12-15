@@ -1,6 +1,6 @@
 // API 클라이언트: 같은 출처 쿠키 세션 + double-submit CSRF 헤더
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public detail?: { code?: string; insight_id?: number } | null) {
     super(message)
   }
 }
@@ -22,14 +22,19 @@ type Opts = { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown; signal
 
 async function toError(res: Response): Promise<ApiError> {
   let msg = res.statusText || '요청에 실패했습니다.'
+  let detail: ApiError['detail'] = null
   try {
     const j = await res.json()
     if (typeof j.detail === 'string') msg = j.detail
     else if (Array.isArray(j.detail)) msg = j.detail.map((d: { msg?: string }) => d.msg).join(', ')
+    else if (j.detail && typeof j.detail === 'object') {
+      detail = j.detail
+      if (typeof j.detail.message === 'string') msg = j.detail.message
+    }
   } catch {
     /* 본문 없음 */
   }
-  return new ApiError(res.status, msg)
+  return new ApiError(res.status, msg, detail)
 }
 
 export async function api<T>(path: string, opts: Opts = {}): Promise<T> {

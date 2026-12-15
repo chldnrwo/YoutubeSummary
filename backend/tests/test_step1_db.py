@@ -50,7 +50,7 @@ def test_empty_db_has_full_schema(empty_db, prod_copy_pristine):
     tables_p = {r[0] for r in conn_p.execute(USER_TABLES_SQL)}
     assert tables_p <= tables_e
     # 기존 컬럼은 이름·순서 그대로, 추가는 뒤에 붙는 것만 허용 (ADD-only)
-    allowed_added = {"sessions": ["user_id", "last_seen_at"]}
+    allowed_added = {"sessions": ["user_id", "last_seen_at"], "rag_chat_history": ["citations_json"]}
     for t in tables_p:
         cols_e = [r[1] for r in conn_e.execute(f'PRAGMA table_info("{t}")')]
         cols_p = [r[1] for r in conn_p.execute(f'PRAGMA table_info("{t}")')]

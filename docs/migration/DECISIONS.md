@@ -104,3 +104,38 @@
 - **동시 기동 마이그레이션**: API와 Worker가 동시에 뜨면, 한쪽이 v5 FTS 재구축(수십 초)을 하는 동안 다른 쪽이 busy_timeout 5초를 넘겨 "database is locked"로 종료됐습니다. 마이그레이션 연결만 대기 한도를 10분(`MIGRATE_LOCK_TIMEOUT_MS`)으로 늘리고, 쓰기 락을 얻은 뒤 적용 여부를 다시 확인해 중복 적용을 막았습니다(테스트: 두 스레드가 경쟁해도 1회만 적용).
 - **피드 갱신 무한 재등록**: 캐시가 없을 때 갱신이 실패(로그인 만료·할당량 소진)하면, 프론트 폴링(2.5초)마다 GET이 새 작업을 등록해 실패가 반복됐습니다. 직전 갱신이 30분 안에 실패했다면 자동 등록하지 않고 `refresh_error`를 돌려줍니다. 🔄 새로고침(POST)은 계속 허용합니다. 할당량 오류를 반복 호출하지 않는 점은 "API 중복 호출 방지" 요건에도 부합합니다.
 
+
+## ADR-019 독립 코드 리뷰 보완 (Critical 0 / High 5 / Medium 6 / Low 8)
+리뷰 지적을 항목별로 처리한 결정입니다. Frozen 영역은 변경하지 않았고(check_frozen 통과), 스키마 변경은 ADD-only입니다(v8만 테이블 재구성, 아래).
+
+**배포·의존성 (H1·H2·M1·M2·M3)**
+- **H1** `requirements.txt` = 운영 의존성(신규 스택 + 분석 SDK + 롤백용 Streamlit)을 Python 3.12에서 검증한 버전으로 `==` 고정. `requirements-dev.txt`는 `-r requirements.txt` + pytest/httpx. fastapi·uvicorn·filelock이 dev에만 있던 문제 해소. 전이 의존성은 pip이 해석하므로 완전한 lock이 아님 → 필요하면 `uv pip compile`로 lock을 추가(별도 작업).
+- **H2** `.github/workflows/deploy.yml`은 **`workflow_dispatch` 전용**으로 바꿨습니다: 수동 실행 + `confirm=DEPLOY` 입력 + `production` 환경(사용자가 GitHub에서 Required reviewers를 지정해야 승인 게이트가 작동). main 병합·push는 배포하지 않습니다. 검증은 `ci.yml`(테스트·Frozen 검사·프론트 빌드)이 담당. `target=new`는 레거시가 실행 중이면 중단.
+- **M1** CSP `img-src`를 실제 사용 출처로 한정: 피드/상세 썸네일 `i.ytimg.com`·`img.youtube.com`, 프로필 `yt3.ggpht.com`·`yt3.googleusercontent.com`. 와일드카드 제거.
+- **M2** Worker는 SIGTERM에서 새 작업을 받지 않고 `WORKER_SHUTDOWN_GRACE_S`(기본 120초)까지 기다린 뒤, 남은 작업을 대기열로 **반환**(`jobs.release`, 중단된 시도는 attempts에서 제외)하고 종료합니다. 반환 후에는 체크포인트부터 다른 Worker가 재개하며, 끝나지 못한 스레드의 늦은 쓰기는 펜싱으로 무시됩니다. `TimeoutStopSec=150 > 120`(테스트가 확인). API는 `--timeout-graceful-shutdown 10`, 세 서비스 모두 `Restart=always`(+기동 한도).
+- **M3** 레거시(PersistentClient가 chroma_db를 직접 열고, 재분석·삭제 때 FTS 미갱신)와 신규(Chroma 서버)는 **동시에 실행하지 않습니다**: 신규 3개 유닛에 `Conflicts=insight-pipeline.service`(어느 쪽을 시작해도 다른 쪽이 멈춤). 전환·롤백 때 `python -m backend.tools.check_consistency`로 FTS·Chroma를 점검하고 `--fix-fts`/`--fix-chroma-extra`/`--enqueue-missing`으로 복구합니다(RUNBOOK 4·6절).
+
+**쿠키·접근 제어 (H3·L8)**
+- **H3** 신규 로그인은 별도 쿠키 `ip_session`(httpOnly)을 씁니다. 같은 이름 `login_session_id`를 httpOnly로 심으면 레거시 JS 쿠키 매니저가 읽기·덮어쓰기·삭제를 못 해 롤백 후 로그인 루프가 생깁니다. 신규 API는 `ip_session`을 우선, 없으면 레거시 `login_session_id`를 폴백으로 읽습니다(레거시에서 로그인한 브라우저도 그대로 로그인). 신규 스택은 레거시 쿠키를 절대 쓰지 않으며, 로그아웃만 두 세션을 모두 종료하고 두 쿠키를 지웁니다.
+- **L8** 로그인 허용 목록 `ALLOWED_CHANNEL_IDS`(YouTube 채널 ID, env 또는 config.json `allowed_channel_ids`)와 관리자 `ADMIN_CHANNEL_IDS`. **운영에서 비어 있으면 모두 거부(fail-closed)**: 실제 값은 임의로 정하지 않았고, 운영 전환 전에 사용자가 설정해야 합니다(RUNBOOK 3절, `/api/health`의 `access_configured`). 비운영은 비어 있으면 모두 허용(개발·테스트). 허용 검사는 OAuth 완료 시 **사용자 행을 만들기 전**과 모든 요청(기존 세션 포함)에서 수행. 팩트시트 `PUT`은 관리자만(UI는 비관리자에게 읽기 전용).
+
+**작업 큐·Worker (H4·H5·M4·L4~L7)**
+- **H4** 하트비트 스레드가 DB 오류(잠금 등)로 죽지 않고 5초 간격으로 재시도(리스 120초 안에 복구). `JobContext`는 리스 상실을 감지하면 다음 체크포인트·진행 기록에서 `LeaseLost`로 중단. chroma·wiki 단계의 `except Exception`이 `LeaseLost`를 삼키던 문제 수정(재등록·오류 기록 없이 상위로 전파).
+- **H5** 주식 작업(`fetch_stock`, `scheduled_stock_fetch`)은 전용 슬롯 1개에서만 실행하고, 일반 슬롯(3개)은 이 유형을 가져가지 않습니다. 전역 네이버 락을 기다려도 영상 분석 슬롯은 막히지 않습니다.
+- **M4** 재시도 분류를 보수적으로 재작성: ① 영구 오류(400·401·403·404, 안전 차단·`PROHIBITED`, 잘못된 API 키, **일일 할당량 소진**, 자막 비활성)는 재시도하지 않음 ② HTTP 상태는 예외의 `code/status_code`로 판단(메시지 속 "500자" 같은 숫자에 반응하지 않음; 408·425·429·500·502·503·504만 재시도) ③ 속성이 없을 때만 좁은 문구(타임아웃·연결 끊김·과부하·DB 잠금). `blocked`·`ban`·`busy`·`connection` 단독 매칭 제거. LLM 호출 이후 단계는 체크포인트로 재호출하지 않습니다(ADR-012).
+- **L4** 삭제와 재분석·색인이 경쟁해도 삭제된 분석의 FTS·Chroma 문서가 되살아나지 않습니다. 재분석 저장 트랜잭션은 행 존재를 확인하고(삭제됐으면 FTS 행을 만들지 않고 `skipped: deleted`로 종료), Chroma는 임베딩 전·upsert 후 두 번 확인해 그 사이 삭제됐으면 방금 쓴 문서를 지웁니다(`index_insight`도 동일).
+- **L5** 자막 전문은 `saved` 체크포인트와 같은 트랜잭션에서 `steps_json`에서 제거되고(저장 후 재시도는 자막을 다시 받지 않음), 작업이 done/error가 되면 `steps_json`은 `{}`로 비웁니다. 보존 정책: 완료·취소 30일, 실패 90일 후 삭제(Worker 스케줄러가 매일 03:30 + 기동 시).
+- **L6** 18:00에 Worker가 내려가 있었어도, 시작 시와 매시간 `recover_missed_stock_fetch`가 당일(평일, 18시 이후) 수집을 once 키로 등록합니다(정시 크론·다중 Worker와 중복 없음, `misfire_grace_time` 6시간). 하루 이상 중단되어 빠진 날은 다음 수집의 최근 페이지(약 10거래일)가 채웁니다.
+- **L7** 이미 분석한 영상(같은 사용자·video_id)의 신규 제출은 API가 409(`already_analyzed`, 기존 insight_id)로 거부하고, Worker도 LLM 호출 전에 한 번 더 확인합니다. 명시적 재분석(`/insights/{id}/reanalyze`)은 그대로 동작합니다.
+
+**프론트·RAG (L1~L3)**
+- **L1** SSE 이벤트에 `id`(=updated_at)를 붙여 재연결 시 `Last-Event-ID` 이후 변경을 재전송. 클라이언트는 재연결 직후 기다리던 작업을 `GET /api/jobs/{id}`로 다시 조회하고 관련 목록을 무효화합니다.
+- **L2** 읽음·모두 읽음·삭제의 낙관적 업데이트는 서버 실패 시 스냅샷으로 복구하고, 완료 후 목록을 다시 불러옵니다.
+- **L3** RAG 답변·인용 저장을 요청 스레드가 아니라 **백그라운드 답변 스레드**가 수행합니다. 화면을 떠나(연결 종료)도 LLM 호출은 이미 비용이 발생했으므로 끝까지 실행해 저장하고, 돌아오면 대화 기록에 나타납니다. 인용은 `rag_chat_history.citations_json`(v7, ADD COLUMN)에 저장되어 새로고침 후에도 유지됩니다. 프런트는 언마운트 시 요청을 끊지 않고 화면·라우팅 갱신만 중단.
+
+**hidden_videos 격리 (추가 검토)** 확인 결과 사용자별 조회·삭제는 `user_id`로 격리되어 **데이터 유출은 없었으나**, `video_id` 전역 UNIQUE 때문에 다른 사용자가 이미 숨긴 영상은 `INSERT OR IGNORE`로 조용히 무시되어 숨김 기능이 동작하지 않았습니다. 마이그레이션 v8이 `UNIQUE(video_id, user_id)`로 테이블을 재구성합니다(행·id 보존, 한 트랜잭션, 레거시 쿼리와 호환). ADR-016의 제약은 해소되었습니다.
+
+**테스트 (M5·M6)**
+- 운영 사본 없이 실행되는 합성 데이터 fixture(`synth_db`)와 `test_review_fixes.py`(하트비트 실패, LeaseLost, 슬롯 분리, SIGTERM·종료·재기동, 보존 정책, 스케줄 복구, 삭제 경쟁, 쿠키·롤백, 허용 목록, 일관성 도구, hidden 격리), 프론트 컴포넌트 테스트(`review.test.tsx`)를 추가했습니다. 운영 사본이 필요한 기존 테스트는 `prod_copy` 마커가 자동 부여되어 `-m "not prod_copy"`로 제외할 수 있고, 사본이 없으면 skip됩니다. 사본 복제본은 테스트 후 즉시 삭제합니다(이전에 220MB씩 쌓여 디스크가 찼음).
+- 브라우저 E2E(Playwright 등)는 도입하지 않았습니다. 대신 API 수준 흐름(Worker 연동 포함)과 컴포넌트 테스트로 대체했고, 실제 브라우저 확인은 수동 스모크입니다(한계로 기록).
+- **M6** `test_replay_equivalence.py`: 같은 LLM 응답(합성 6종 + 로컬에 있는 live 기록 9건)을 레거시 원본과 신규 서비스에 재생해 파싱 결과가 같고, Worker가 저장한 행·FTS·Chroma 문서·메타데이터가 레거시 `save_insight` 규칙과 같음을 확인합니다(live API 호출 없음). **이것은 응답 이후 경로의 동등성만 증명하며, 분석 품질의 통계적 동등성은 미확정입니다.** id861 GT 커버리지 6/7/6 → 5/4/5(과거 범위 3~9)는 표본 3회로 판단할 수 없어 추가 표본이 필요합니다(BENCHMARK 6.4, 사용자 승인 필요).

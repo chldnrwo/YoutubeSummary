@@ -55,6 +55,11 @@ def submit(body: AnalyzeIn, user: SessionUser = Depends(current_user), settings:
                    "channel_title": meta.get("channel_title"), "model_option": body.model}
     else:
         raise HTTPException(422, "url 또는 video_id가 필요합니다.")
+    # 이미 분석한 영상은 새로 만들지 않고 기존 분석을 알려줌. 다시 분석하려면 상세 화면의 '재분석'(reanalyze)을 사용.
+    existing = insights.existing_insight_id(settings.db_path, user.user_id, video_id)
+    if existing:
+        raise HTTPException(409, detail={"code": "already_analyzed", "insight_id": existing,
+                                         "message": "이미 분석한 영상입니다. 다시 분석하려면 분석 상세 화면에서 재분석을 사용하세요."})
     job_id, created = jobq.enqueue(settings.db_path, "analyze_video", payload, user_id=user.user_id,
                                    dedupe_key=f"analyze:{user.user_id}:{video_id}")
     return {"job_id": job_id, "created": created, "video_id": video_id}
@@ -70,16 +75,24 @@ def list_jobs(active: bool = False, limit: int = Query(50, ge=1, le=200),
 @router.get("/api/jobs/stream")
 async def stream_jobs(request: Request, user: SessionUser = Depends(current_user),
                       settings: Settings = Depends(get_app_settings)):
-    """SSE: 내 작업의 상태 변화(updated_at 기준)를 0.5초 간격으로 전달. 프로세스 간 공유(DB) 기반."""
+    """SSE: 내 작업의 상태 변화(updated_at 기준)를 0.5초 간격으로 전달. 프로세스 간 공유(DB) 기반.
+    각 이벤트에 id(=updated_at)를 붙여, 연결이 끊겼다 자동 재연결되면 브라우저가 보내는 Last-Event-ID 이후의
+    변경을 이어서 전달한다 (끊긴 동안의 완료 이벤트 유실 방지, L1)."""
+    last_id = request.headers.get("last-event-id")
+    try:
+        resume = float(last_id) if last_id else None
+    except ValueError:
+        resume = None
+
     async def gen():
-        since = time.time() - 1
+        since = resume if resume is not None else time.time() - 1
         last_ping = time.time()
         yield "retry: 3000\n\n"
         while not await request.is_disconnected():
             rows = await run_in_threadpool(jobq.list_jobs, settings.db_path, user.user_id, False, 50, since)
             for job in reversed(rows):
                 since = max(since, job["updated_at"] or since)
-                yield f"event: job\ndata: {json.dumps(job, ensure_ascii=False)}\n\n"
+                yield f"id: {job['updated_at']!r}\nevent: job\ndata: {json.dumps(job, ensure_ascii=False)}\n\n"
             if time.time() - last_ping > 15:
                 last_ping = time.time()
                 yield ": ping\n\n"

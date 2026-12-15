@@ -2,18 +2,25 @@
 Description=Insight Pipeline - job queue worker (+ weekday 18:00 stock fetch)
 After=network.target insight-chroma.service
 Requires=insight-chroma.service
+Conflicts=insight-pipeline.service
 
 [Service]
 User=ubuntu
 WorkingDirectory=/home/ubuntu/YoutubeSummary
 EnvironmentFile=/etc/insight-pipeline/insight.env
 ExecStart=/home/ubuntu/YoutubeSummary/venv/bin/python -m backend.worker --concurrency 3
-Restart=on-failure
+# 비정상 종료(OOM 등)뿐 아니라 어떤 이유로든 멈추면 다시 띄움. systemctl stop은 영향 없음
+Restart=always
 RestartSec=5
-# 종료 시 진행 중 작업은 리스 만료 후 다른 Worker/재기동 시 체크포인트부터 재개 (ADR-012)
+# 종료: SIGTERM → 새 작업 수신 중단 → 실행 중 작업을 WORKER_SHUTDOWN_GRACE_S(120초)까지 기다림 →
+# 남은 작업은 대기열로 반환(체크포인트부터 재개, ADR-012) → 종료.
+# TimeoutStopSec는 반드시 유예 시간보다 커야 함 (그렇지 않으면 systemd가 SIGKILL로 끊어 리스 만료 후에야 재개됨, M2)
 KillSignal=SIGTERM
-TimeoutStopSec=30
+Environment=WORKER_SHUTDOWN_GRACE_S=120
+TimeoutStopSec=150
 TimeoutStartSec=900
+StartLimitIntervalSec=300
+StartLimitBurst=10
 
 [Install]
 WantedBy=multi-user.target

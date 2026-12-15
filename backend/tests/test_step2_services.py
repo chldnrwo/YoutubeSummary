@@ -83,7 +83,8 @@ def test_other_reads_match_legacy(legacy, prod_copy_migrated):
     db = prod_copy_migrated
     assert legacy.get_rag_sessions(1) == rag_store.list_sessions(db, 1)
     for s in rag_store.list_sessions(db, 1):
-        assert legacy.get_rag_history(1, limit=50, session_id=s["id"]) == rag_store.history(db, 1, s["id"], 50)
+        new = [{k: h[k] for k in ("query", "response", "created_at")} for h in rag_store.history(db, 1, s["id"], 50)]  # citations는 신규 추가 필드
+        assert legacy.get_rag_history(1, limit=50, session_id=s["id"]) == new
     assert _rows(legacy.get_all_newspapers(1)) == newspapers.list_newspapers(db, 1)
     for t in ("DAILY", "CONSENSUS"):
         assert _rows(legacy.get_watched_stocks(1, t)) == stocks.list_watched(db, 1, t)

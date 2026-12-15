@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Link, matchPath, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import {
-  qk, useCounts, useDeleteInsight, useFactsheet, useInsightList, useMarkAllRead, useMarkRead, useRagSessions,
+  qk, useCounts, useMe, useDeleteInsight, useFactsheet, useInsightList, useMarkAllRead, useMarkRead, useRagSessions,
 } from '../api/hooks'
 import type { Bucket, InsightListItem } from '../api/types'
 import { useToast } from '../lib/jobs'
@@ -133,7 +133,7 @@ function RagSidebar() {
   )
 }
 
-function FactsheetEditor() {
+export function FactsheetEditor({ isAdmin = true }: { isAdmin?: boolean }) {
   const [open, setOpen] = useState(false)
   const fs = useFactsheet(open)
   const [draft, setDraft] = useState<string | null>(null)
@@ -147,10 +147,13 @@ function FactsheetEditor() {
         rows={8}
         value={draft ?? fs.data?.content ?? ''}
         onChange={(e) => setDraft(e.target.value)}
-        disabled={!fs.data}
+        disabled={!fs.data || !isAdmin}
+        readOnly={!isAdmin}
       />
+      {!isAdmin && <p className="muted small">전역 설정이라 관리자만 수정할 수 있습니다.</p>}
       <button
         className="btn btn-block"
+        hidden={!isAdmin}
         disabled={draft === null}
         onClick={async () => {
           await api('/api/settings/factsheet', { method: 'PUT', body: { content: draft } })
@@ -167,9 +170,10 @@ function FactsheetEditor() {
 
 export default function Sidebar() {
   const loc = useLocation()
+  const me = useMe()
   return (
     <aside className="sidebar">
-      <FactsheetEditor />
+      <FactsheetEditor isAdmin={!!me.data?.user?.is_admin} />
       <hr />
       {loc.pathname.startsWith('/rag') ? <RagSidebar /> : <InsightSidebar />}
     </aside>

@@ -225,7 +225,7 @@ def test_legacy_session_cookie_still_works(app_env, monkeypatch):
     conn = sqlite3.connect(app_env.db, isolation_level=None)
     conn.execute("INSERT INTO sessions (session_id, credentials_json) VALUES ('legacy-uuid', '{\"token\": \"x\"}')")
     c = _new_client(app_env)
-    c.cookies.set(auth.SESSION_COOKIE, "legacy-uuid")
+    c.cookies.set(auth.LEGACY_SESSION_COOKIE, "legacy-uuid")
     assert c.get("/api/auth/me").json()["user"]["id"] == 1
     assert c.get("/api/insights?limit=1").status_code == 200
     assert len(calls) == 1  # 최초 1회만 YouTube 확인 후 매핑 저장

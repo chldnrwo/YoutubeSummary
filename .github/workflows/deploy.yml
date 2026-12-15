@@ -1,42 +1,99 @@
-name: CI/CD Pipeline for Streamlit
+# 운영 배포 — **수동 실행 전용** (main 병합/push로는 배포되지 않음)
+#
+# 병합과 배포를 분리했습니다. 배포하려면 Actions 탭에서 이 워크플로를 직접 실행하고,
+# `confirm`에 DEPLOY를 입력해야 합니다. 추가로 GitHub 저장소 설정에서 `production` 환경에
+# Required reviewers(수동 승인자)를 지정하면 승인 없이는 시작되지 않습니다 (사용자 설정 필요, RUNBOOK 0절).
+#
+# target:
+#   legacy — 기존 방식(Streamlit 서비스 재시작)
+#   new    — 신규 스택(FastAPI + Worker + Chroma). 사전에 RUNBOOK 4절의 최초 전환(서비스 설치·Nginx)이 끝나 있어야 함
+name: Deploy (manual)
 
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "배포 대상 (legacy | new)"
+        required: true
+        default: legacy
+        type: choice
+        options: [legacy, new]
+      confirm:
+        description: "운영 배포를 확인하려면 DEPLOY 입력"
+        required: true
+        type: string
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  guard:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Deploy to Oracle Cloud
+      - name: 확인 문구 검사
+        run: |
+          [ "${{ inputs.confirm }}" = "DEPLOY" ] || { echo "confirm에 DEPLOY를 입력해야 배포합니다."; exit 1; }
+
+  build-frontend:
+    needs: guard
+    if: inputs.target == 'new'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20", cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - working-directory: frontend
+        run: npm ci && npm run typecheck && npm test && npm run build
+      - uses: actions/upload-artifact@v4
+        with: { name: dist, path: frontend/dist }
+
+  deploy:
+    needs: [guard, build-frontend]
+    if: ${{ always() && needs.guard.result == 'success' && (needs.build-frontend.result == 'success' || needs.build-frontend.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    environment: production   # 수동 승인자 지정 필요
+    steps:
+      - name: Upload frontend (new)
+        if: inputs.target == 'new'
+        uses: actions/download-artifact@v4
+        with: { name: dist, path: dist }
+      - name: Copy frontend (new)
+        if: inputs.target == 'new'
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.ORACLE_HOST }}
+          username: ${{ secrets.ORACLE_USER }}
+          key: ${{ secrets.ORACLE_SSH_KEY }}
+          source: dist/*
+          target: /home/ubuntu/YoutubeSummary/frontend/dist.new
+          strip_components: 1
+      - name: Deploy
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.ORACLE_HOST }}
           username: ${{ secrets.ORACLE_USER }}
           key: ${{ secrets.ORACLE_SSH_KEY }}
+          envs: TARGET
           script: |
             set -e
-            echo "===== SERVER CHECK ====="
-            hostname
-            whoami
-            pwd
-            curl -s ifconfig.me || true
-            echo ""
-
-            echo "===== GIT CHECK BEFORE ====="
             cd /home/ubuntu/YoutubeSummary
             git log -1 --oneline
-
-            echo "===== DEPLOY ====="
-            git fetch origin
-            git reset --hard origin/main
-
-            echo "===== GIT CHECK AFTER ====="
-            git log -1 --oneline
-
-            source venv/bin/activate
-            pip install -r requirements.txt
-            sudo systemctl restart insight-pipeline.service
-            sudo systemctl status insight-pipeline.service --no-pager
+            # DB 백업 (온라인 백업 API — 서비스 가동 중에도 일관된 사본)
+            mkdir -p backups
+            TS=$(date +%Y%m%d_%H%M%S)
+            venv/bin/python -c "import sqlite3,sys; s=sqlite3.connect('insights.db'); d=sqlite3.connect(sys.argv[1]); s.backup(d)" backups/insights_$TS.db
+            git fetch origin && git reset --hard origin/main
+            venv/bin/pip install -r requirements.txt
+            if [ "$TARGET" = "new" ]; then
+              rm -rf frontend/dist.old && { [ -d frontend/dist ] && mv frontend/dist frontend/dist.old || true; } && mv frontend/dist.new frontend/dist
+              # 레거시(Streamlit)와 신규 스택을 동시에 실행하지 않음 (RUNBOOK 0절, ADR-019)
+              if systemctl is-active --quiet insight-pipeline.service; then echo "레거시가 실행 중입니다. RUNBOOK 4절 최초 전환을 먼저 수행하세요."; exit 1; fi
+              sudo systemctl restart insight-worker.service insight-api.service
+              sleep 3 && curl -fsS http://127.0.0.1:8000/api/health
+            else
+              sudo systemctl restart insight-pipeline.service
+              sudo systemctl status insight-pipeline.service --no-pager
+            fi
+        env:
+          TARGET: ${{ inputs.target }}

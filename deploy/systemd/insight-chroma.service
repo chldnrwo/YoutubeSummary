@@ -6,7 +6,10 @@ After=network.target
 User=ubuntu
 WorkingDirectory=/home/ubuntu/YoutubeSummary
 ExecStart=/home/ubuntu/YoutubeSummary/venv/bin/chroma run --path /home/ubuntu/YoutubeSummary/chroma_db --host 127.0.0.1 --port 8001
-Restart=on-failure
+Restart=always
+TimeoutStopSec=30
+# 레거시(Streamlit)와 동시에 실행하면 안 됨 — 레거시 PersistentClient가 같은 디렉터리를 직접 열기 때문 (M3)
+Conflicts=insight-pipeline.service
 RestartSec=3
 
 [Install]

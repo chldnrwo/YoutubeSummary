@@ -1,0 +1,33 @@
+# 검증 전용 — 배포하지 않습니다. (main push·PR에서 테스트와 Frozen 검사만 실행)
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: main 참조 준비 (Frozen 검사 기준)
+        run: git fetch origin main:main || true
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements-dev.txt
+      - name: Frozen 검사 (Gemini 프롬프트·분석·RAG 로직 무변경)
+        run: PYTHONUTF8=1 python -m backend.tools.check_frozen
+      - name: 백엔드 테스트 (합성 데이터, 운영 사본 불필요)
+        run: PYTHONUTF8=1 python -m pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20", cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - working-directory: frontend
+        run: npm ci && npm run typecheck && npm test && npm run build

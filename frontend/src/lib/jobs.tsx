@@ -1,6 +1,7 @@
 // 작업 상태 SSE 구독 → 쿼리 캐시 갱신 + 완료/실패 알림
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { api } from '../api/client'
 import { qk } from '../api/hooks'
 import type { Job } from '../api/types'
 
@@ -21,6 +22,18 @@ const INVALIDATE: Record<string, (j: Job) => unknown[][]> = {
   extract_wiki: () => [['wiki']],
 }
 
+/** SSE 재연결 후 따라잡기: 기다리던 작업의 현재 상태를 조회해 반영하고, 작업 결과가 쓰이는 목록을 모두 새로고침 */
+export async function resyncAfterReconnect(
+  qc: ReturnType<typeof useQueryClient>, watched: Map<number, string>, apply: (j: Job) => void,
+): Promise<void> {
+  await Promise.all([...watched.keys()].map(async (id) => {
+    try { apply(await api<Job>(`/api/jobs/${id}`)) } catch { /* 일시 오류는 다음 이벤트·폴링이 보완 */ }
+  }))
+  for (const key of [['insights'], ['feed'], ['newspapers'], ['stocks'], ['prices'], ['consensus'], ['wiki']]) {
+    qc.invalidateQueries({ queryKey: key })
+  }
+}
+
 export function JobsProvider({ children, enabled }: { children: ReactNode; enabled: boolean }) {
   const qc = useQueryClient()
   const [toasts, setToasts] = useState<Toast[]>([])
@@ -35,29 +48,40 @@ export function JobsProvider({ children, enabled }: { children: ReactNode; enabl
 
   const watch = useCallback((jobId: number, label: string) => watched.current.set(jobId, label), [])
 
+  // 작업 상태 반영 (SSE 이벤트·재연결 후 재조회 공통)
+  const applyJob = useCallback((job: Job) => {
+    const prev = qc.getQueryData<Job>(qk.job(job.id))
+    qc.setQueryData(qk.job(job.id), job)
+    if (prev?.status === job.status && prev.progress === job.progress) return
+    if (job.status === 'done' || job.status === 'error') {
+      for (const key of INVALIDATE[job.type]?.(job) ?? []) qc.invalidateQueries({ queryKey: key })
+      const label = watched.current.get(job.id)
+      if (label) {
+        watched.current.delete(job.id)
+        toast(job.status === 'done'
+          ? { kind: 'success', text: `✅ ${label} 완료` }
+          : { kind: 'error', text: `❌ ${label} 실패: ${job.error ?? ''}`.slice(0, 200) })
+      }
+    } else if (job.type === 'analyze_video') {
+      qc.invalidateQueries({ queryKey: ['feed'] })
+    }
+  }, [qc, toast])
+
   useEffect(() => {
     if (!enabled) return
     const es = new EventSource('/api/jobs/stream')
-    es.addEventListener('job', (ev) => {
-      const job: Job = JSON.parse((ev as MessageEvent).data)
-      const prev = qc.getQueryData<Job>(qk.job(job.id))
-      qc.setQueryData(qk.job(job.id), job)
-      if (prev?.status === job.status && prev.progress === job.progress) return
-      if (job.status === 'done' || job.status === 'error') {
-        for (const key of INVALIDATE[job.type]?.(job) ?? []) qc.invalidateQueries({ queryKey: key })
-        const label = watched.current.get(job.id)
-        if (label) {
-          watched.current.delete(job.id)
-          toast(job.status === 'done'
-            ? { kind: 'success', text: `✅ ${label} 완료` }
-            : { kind: 'error', text: `❌ ${label} 실패: ${job.error ?? ''}`.slice(0, 200) })
-        }
-      } else if (job.type === 'analyze_video') {
-        qc.invalidateQueries({ queryKey: ['feed'] })
-      }
-    })
+    let dropped = false
+    es.addEventListener('job', (ev) => applyJob(JSON.parse((ev as MessageEvent).data)))
+    es.onerror = () => { dropped = true }
+    // 끊겼다가 다시 연결되면: 서버가 Last-Event-ID 이후 이벤트를 재전송하지만(서버 재시작 등으로 못 받을 수 있어),
+    // 완료를 기다리던 작업을 직접 다시 조회하고 목록 데이터를 무효화해 확실히 따라잡는다 (L1)
+    es.onopen = () => {
+      if (!dropped) return
+      dropped = false
+      void resyncAfterReconnect(qc, watched.current, applyJob)
+    }
     return () => es.close()
-  }, [enabled, qc, toast])
+  }, [enabled, qc, applyJob])
 
   const value = useMemo(() => ({ toast, watch }), [toast, watch])
   return (

@@ -133,6 +133,13 @@ def get_insight(db: Path, user_id: int, insight_id: int, include_transcript: boo
     return d
 
 
+def existing_insight_id(db: Path, user_id: int, video_id: str) -> int | None:
+    """이 사용자가 이미 분석한 영상이면 가장 최근 분석 id (중복 제출 방지, L7)"""
+    row = get_conn(db).execute("SELECT id FROM insights WHERE user_id = ? AND video_id = ? ORDER BY id DESC LIMIT 1",
+                               (user_id, video_id)).fetchone()
+    return row[0] if row else None
+
+
 def delete_insight(db: Path, user_id: int, insight_id: int) -> dict | None:
     """
     레거시와 동일하게 insights·read_insights를 삭제하고, 추가로 FTS 색인 항목도 제거합니다(ADR-009).

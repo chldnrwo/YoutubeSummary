@@ -3,7 +3,9 @@
 
 레거시 호환:
 - 테이블 `oauth_states`(state, code_verifier, credentials_json), `sessions`(session_id, credentials_json) 재사용
-- 쿠키 이름 `login_session_id`, 30일 — 레거시에서 로그인한 브라우저는 새 API에서도 그대로 로그인 상태
+- 레거시 쿠키 `login_session_id`(JS 쿠키 매니저가 읽고 씀)는 **읽기만** 한다 — 레거시에서 로그인한 브라우저는 새 API에서도 로그인 상태.
+  새 로그인은 별도 쿠키 `ip_session`(httpOnly)에 저장한다. 같은 이름의 httpOnly 쿠키를 새로 심으면 레거시 JS가 덮어쓰거나
+  지울 수 없어, 롤백 후 로그인 루프가 생기기 때문 (ADR-019)
 - OAuth redirect_uri = 사이트 루트(`https://<host>`, 끝 슬래시 없음) — Google Console에 이미 등록된 값 그대로.
   프론트엔드가 `/?code&state`를 받아 `POST /api/auth/callback`으로 전달
 
@@ -23,7 +25,8 @@ from pathlib import Path
 from backend.core.db import get_conn, transaction
 from backend.core.migrations import register
 
-SESSION_COOKIE = "login_session_id"
+SESSION_COOKIE = "ip_session"            # 신규 스택 전용 (httpOnly)
+LEGACY_SESSION_COOKIE = "login_session_id"  # 레거시 Streamlit이 JS로 관리 — 신규 스택은 읽기만 함
 OAUTH_STATE_COOKIE = "oauth_state"
 CSRF_COOKIE = "csrf_token"
 SESSION_DAYS = 30
@@ -82,7 +85,7 @@ def start_login(db: Path, redirect_uri: str) -> tuple[str, str]:
 
 
 def finish_login(db: Path, redirect_uri: str, code: str, state: str, cookie_state: str | None,
-                 channel_info_fn=None) -> str:
+                 channel_info_fn=None, is_allowed=None) -> str:
     """
     code 교환 → 세션 생성 → 새 session_id.
     state는 1회용(교환 시작 시 원자적으로 소유권 획득) — 레거시의 PROCESSING 스핀락을 단일 UPDATE로 대체.
@@ -107,7 +110,7 @@ def finish_login(db: Path, redirect_uri: str, code: str, state: str, cookie_stat
         with transaction(db) as conn:
             conn.execute("DELETE FROM oauth_states WHERE state = ?", (state,))
 
-    user_id = _resolve_user(db, creds_json, channel_info_fn)[0]
+    user_id = _resolve_user(db, creds_json, channel_info_fn, is_allowed)[0]
     session_id = secrets.token_urlsafe(32)
     with transaction(db) as conn:
         conn.execute("INSERT INTO sessions (session_id, credentials_json, user_id, last_seen_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP)",
@@ -115,19 +118,39 @@ def finish_login(db: Path, redirect_uri: str, code: str, state: str, cookie_stat
     return session_id
 
 
-def _resolve_user(db: Path, creds_json: str, channel_info_fn=None) -> tuple[int, str | None]:
-    """자격증명 → (user_id, 갱신된 자격증명|None). 레거시 get_current_user_info와 동일(upsert_user 포함)"""
+class NotAllowedError(AuthError):
+    """허용 목록에 없는 계정 (L8)"""
+
+
+def _resolve_user(db: Path, creds_json: str, channel_info_fn=None, is_allowed=None) -> tuple[int, str | None]:
+    """자격증명 → (user_id, 갱신된 자격증명|None). 레거시 get_current_user_info와 동일(upsert_user 포함).
+    is_allowed(channel_id)가 거짓이면 사용자 행을 만들기 전에 거부."""
     from backend.services import insights, youtube
 
     yt, refreshed = youtube.build_youtube(creds_json)
     info = (channel_info_fn or youtube.fetch_channel_info)(yt)
     if not info:
         raise AuthError("YouTube 채널 정보를 가져오지 못했습니다.")
+    if is_allowed is not None and not is_allowed(info["channel_id"]):
+        raise NotAllowedError("이 계정은 사용이 허용되지 않았습니다. 관리자에게 문의하세요.")
     return insights.upsert_user(db, info["channel_id"], info["name"], info["profile_image"]), refreshed
 
 
 # ---------------------------------------------------------------- 세션
-def session_user(db: Path, session_id: str | None, channel_info_fn=None) -> SessionUser | None:
+def request_session_ids(cookies) -> list[str]:
+    """요청 쿠키에서 후보 세션 id (신규 쿠키 우선, 레거시 쿠키는 폴백)"""
+    return [v for v in (cookies.get(SESSION_COOKIE), cookies.get(LEGACY_SESSION_COOKIE)) if v]
+
+
+def user_from_cookies(db: Path, cookies, channel_info_fn=None, is_allowed=None) -> SessionUser | None:
+    for sid in request_session_ids(cookies):
+        user = session_user(db, sid, channel_info_fn, is_allowed)
+        if user:
+            return user
+    return None
+
+
+def session_user(db: Path, session_id: str | None, channel_info_fn=None, is_allowed=None) -> SessionUser | None:
     if not session_id:
         return None
     row = get_conn(db).execute("""
@@ -143,13 +166,13 @@ def session_user(db: Path, session_id: str | None, channel_info_fn=None) -> Sess
     if user_id is None:
         # 레거시에서 만든 세션: 최초 1회만 YouTube로 사용자 확인 후 매핑 저장
         try:
-            user_id, refreshed = _resolve_user(db, row["credentials_json"], channel_info_fn)
+            user_id, refreshed = _resolve_user(db, row["credentials_json"], channel_info_fn, is_allowed)
         except Exception:
             return None
         with transaction(db) as conn:
             conn.execute("UPDATE sessions SET user_id = ?, credentials_json = COALESCE(?, credentials_json) WHERE session_id = ?",
                          (user_id, refreshed, session_id))
-        return session_user(db, session_id)
+        return session_user(db, session_id, channel_info_fn, is_allowed)
     return SessionUser(row["session_id"], user_id, row["name"], row["profile_image"], row["channel_id"])
 
 

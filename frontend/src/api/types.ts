@@ -1,5 +1,5 @@
-export type User = { id: number; name: string | null; profile_image: string | null; channel_id: string | null }
-export type Me = { authenticated: boolean; user?: User; dev_login?: boolean }
+export type User = { id: number; name: string | null; profile_image: string | null; channel_id: string | null; is_admin?: boolean }
+export type Me = { authenticated: boolean; user?: User; dev_login?: boolean; not_allowed?: boolean }
 
 export type InsightListItem = {
   id: number
@@ -61,7 +61,7 @@ export type FeedVideo = {
 export type Feed = { videos: FeedVideo[]; fetched_at: number | null; refresh_job_id: number | null; refresh_error?: string | null }
 
 export type RagSession = { id: number; title: string; created_at: string }
-export type RagMessage = { query: string; response: string; created_at?: string }
+export type RagMessage = { query: string; response: string; created_at?: string; citations?: Citation[] }
 export type Citation = { source_type: string; source_id: number; title: string; excerpt: string; url: string | null; date: string | null }
 
 export type WikiEntity = { id: number; name: string; entity_type: string; description: string | null; mention_count: number; last_mentioned: string | null }

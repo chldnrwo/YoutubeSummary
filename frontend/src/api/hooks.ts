@@ -42,7 +42,15 @@ export const useInsight = (id: number, transcriptPreview = false) =>
     staleTime: 60_000,
   })
 
-function patchListItems(qc: ReturnType<typeof useQueryClient>, fn: (items: InsightPage['items']) => InsightPage['items']) {
+type ListSnapshot = [readonly unknown[], InfiniteData<InsightPage> | undefined][]
+export function snapshotLists(qc: ReturnType<typeof useQueryClient>): ListSnapshot {
+  return qc.getQueriesData<InfiniteData<InsightPage>>({ queryKey: ['insights', 'list'] })
+}
+export function restoreLists(qc: ReturnType<typeof useQueryClient>, snapshot?: ListSnapshot) {
+  for (const [key, data] of snapshot ?? []) qc.setQueryData(key, data)
+}
+
+export function patchListItems(qc: ReturnType<typeof useQueryClient>, fn: (items: InsightPage['items']) => InsightPage['items']) {
   qc.setQueriesData<InfiniteData<InsightPage>>({ queryKey: ['insights', 'list'] }, (data) =>
     data ? { ...data, pages: data.pages.map((p) => ({ ...p, items: fn(p.items) })) } : data,
   )
@@ -52,7 +60,15 @@ export function useMarkRead() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: number) => api(`/api/insights/${id}/read`, { method: 'POST' }),
-    onMutate: (id) => patchListItems(qc, (items) => items.map((i) => (i.id === id ? { ...i, is_read: true } : i))),
+    onMutate: async (id) => {
+      await qc.cancelQueries({ queryKey: ['insights', 'list'] })
+      const snapshot = snapshotLists(qc)
+      patchListItems(qc, (items) => items.map((i) => (i.id === id ? { ...i, is_read: true } : i)))
+      return { snapshot }
+    },
+    // 서버 반영에 실패하면 낙관적 변경을 되돌림 (L2)
+    onError: (_e, _id, ctx) => restoreLists(qc, ctx?.snapshot),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['insights', 'list'] }),
   })
 }
 
@@ -60,7 +76,14 @@ export function useMarkAllRead() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: () => api('/api/insights/read-all', { method: 'POST' }),
-    onMutate: () => patchListItems(qc, (items) => items.map((i) => ({ ...i, is_read: true }))),
+    onMutate: async () => {
+      await qc.cancelQueries({ queryKey: ['insights', 'list'] })
+      const snapshot = snapshotLists(qc)
+      patchListItems(qc, (items) => items.map((i) => ({ ...i, is_read: true })))
+      return { snapshot }
+    },
+    onError: (_e, _v, ctx) => restoreLists(qc, ctx?.snapshot),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['insights', 'list'] }),
   })
 }
 
@@ -68,7 +91,13 @@ export function useDeleteInsight() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: number) => api(`/api/insights/${id}`, { method: 'DELETE' }),
-    onMutate: (id) => patchListItems(qc, (items) => items.filter((i) => i.id !== id)),
+    onMutate: async (id) => {
+      await qc.cancelQueries({ queryKey: ['insights', 'list'] })
+      const snapshot = snapshotLists(qc)
+      patchListItems(qc, (items) => items.filter((i) => i.id !== id))
+      return { snapshot }
+    },
+    onError: (_e, _id, ctx) => restoreLists(qc, ctx?.snapshot),
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ['insights'] })
       qc.invalidateQueries({ queryKey: ['feed'] })

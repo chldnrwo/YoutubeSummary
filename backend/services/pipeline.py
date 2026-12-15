@@ -25,33 +25,78 @@ from backend.services import jobs as jobq
 
 EMBED_MODEL = "models/gemini-embedding-2"
 
-# 일시적 오류 판별 (재시도 대상)
-_TRANSIENT = re.compile(
-    r"429|500|502|503|504|resource.?exhausted|unavailable|deadline|timed? ?out|timeout|"
-    r"connection|temporar|too many|rate.?limit|overloaded|blocked|ban|database is locked|busy", re.I)
+# 일시적 오류 판별 (재시도 대상). 재시도는 LLM 재호출 비용으로 이어지므로 보수적으로 분류합니다 (ADR-019).
+#  1) 영구 오류(잘못된 요청·권한·안전 차단·일일 할당량 소진)는 절대 재시도하지 않음
+#  2) HTTP 상태 코드는 예외 속성(code/status_code/status)으로 판단 — 메시지 속 임의의 숫자("500자")에 반응하지 않음
+#  3) 속성이 없을 때만 좁은 문구(타임아웃·연결 끊김·과부하·DB 잠금)로 판단
+_PERMANENT_TEXT = re.compile(
+    r"per.?day|daily (quota|limit)|quota.{0,40}(exceeded|exhausted).{0,40}(day|billing)|billing|"
+    r"api.?key.{0,20}(invalid|not valid|expired)|invalid.{0,10}api.?key|permission.?denied|"
+    r"safety|prohibited|blocked (due|by|because)|prompt.{0,20}blocked|block_reason|recitation|"
+    r"invalid.?argument|failed.?precondition|not.?found|unauthenticated|"
+    r"자막.{0,10}(없|비활성)|transcripts? (are|is) disabled|no transcript", re.I)
+_TRANSIENT_TEXT = re.compile(
+    r"resource.?exhausted|service unavailable|unavailable|deadline exceeded|timed? ?out|"
+    r"connection (reset|aborted|refused|error|closed)|remote(ly)? (end )?closed|temporarily|"
+    r"rate.?limit|too many requests|overloaded|server error|"
+    r"database (table )?is (locked|busy)", re.I)
+_RETRY_STATUS = {408, 425, 429, 500, 502, 503, 504}
+_PERMANENT_STATUS = {400, 401, 403, 404, 409, 410, 413, 422}
+
+
+def _status_of(exc: BaseException) -> int | None:
+    for attr in ("status_code", "code", "status"):
+        v = getattr(exc, attr, None)
+        if isinstance(v, int) and 100 <= int(v) <= 599:
+            return int(v)
+    resp = getattr(exc, "response", None)
+    v = getattr(resp, "status_code", None)
+    return int(v) if isinstance(v, int) else None
 
 
 def is_transient(exc: BaseException) -> bool:
-    if isinstance(exc, (ValueError, KeyError, TypeError, PermissionError)):
+    import sqlite3
+
+    if isinstance(exc, (ValueError, KeyError, TypeError, PermissionError, AttributeError, LookupError)):
         return False
-    return bool(_TRANSIENT.search(f"{type(exc).__name__} {exc}"))
+    text = f"{type(exc).__name__} {exc}"
+    if _PERMANENT_TEXT.search(text):
+        return False
+    status = _status_of(exc)
+    if status is not None:
+        return status in _RETRY_STATUS and status not in _PERMANENT_STATUS
+    if isinstance(exc, sqlite3.OperationalError):
+        return bool(re.search(r"locked|busy", str(exc), re.I))
+    if isinstance(exc, (TimeoutError, ConnectionError)):
+        return True
+    return bool(_TRANSIENT_TEXT.search(text))
 
 
 class JobContext:
     """핸들러에 주입되는 실행 컨텍스트 (펜싱된 체크포인트·진행률)"""
 
-    def __init__(self, settings: Settings, job: dict, worker_id: str):
+    def __init__(self, settings: Settings, job: dict, worker_id: str, lost: "threading.Event | None" = None):
+        self.lost = lost or threading.Event()   # 하트비트가 리스 상실을 감지하면 set
         self.settings = settings
         self.db = settings.db_path
         self.job = job
         self.worker_id = worker_id
         self.steps: dict = dict(job.get("steps") or {})
 
-    def save(self, patch: dict, progress: str | None = None) -> None:
-        jobq.checkpoint(self.db, self.job["id"], self.worker_id, patch, progress)
+    def check_lease(self) -> None:
+        """리스를 잃었으면 즉시 중단 (이미 시작한 외부 호출은 못 막지만, 다음 비싼 단계는 시작하지 않음)"""
+        if self.lost.is_set():
+            raise jobq.LeaseLost(self.job["id"])
+
+    def save(self, patch: dict, progress: str | None = None, drop: tuple[str, ...] = ()) -> None:
+        self.check_lease()
+        jobq.checkpoint(self.db, self.job["id"], self.worker_id, patch, progress, drop=drop)
         self.steps.update(patch)
+        for k in drop:
+            self.steps.pop(k, None)
 
     def progress(self, text: str) -> None:
+        self.check_lease()
         jobq.set_progress(self.db, self.job["id"], self.worker_id, text)
 
 
@@ -74,11 +119,33 @@ def _embed_and_upsert(insight_id: int, video_id: str, title: str, analysis_resul
     })
 
 
+def _insight_exists(db, insight_id: int) -> bool:
+    from backend.core.db import get_conn
+    return get_conn(db).execute("SELECT 1 FROM insights WHERE id = ?", (insight_id,)).fetchone() is not None
+
+
+def _index_if_present(ctx: "JobContext", insight_id: int, video_id: str, title: str, analysis_result: str,
+                      video_url: str, published_at: str | None, user_id: int | None, category: str | None) -> bool:
+    """
+    삭제와 경쟁해도 삭제된 분석의 색인을 되살리지 않음 (L4).
+    임베딩 호출 전과 upsert 후에 행 존재를 확인하고, 그 사이 삭제됐다면 방금 쓴 Chroma 문서를 지운다.
+    """
+    if not _insight_exists(ctx.db, insight_id):
+        return False
+    _embed_and_upsert(insight_id, video_id, title, analysis_result, video_url, published_at, user_id, category)
+    if not _insight_exists(ctx.db, insight_id):
+        chroma.delete_insight_doc(insight_id, video_id)
+        return False
+    return True
+
+
 def _wiki_step(ctx: JobContext, insight_id: int, user_id: int | None) -> str:
     import wiki
 
     row = ctx_conn(ctx).execute("SELECT wiki_extracted FROM insights WHERE id = ?", (insight_id,)).fetchone()
-    if row and row[0] == 1:
+    if row is None:
+        return "deleted"
+    if row[0] == 1:
         return "skip"
     api_key = ctx.settings.google_api_key  # 레거시와 동일하게 config.json 키 사용
     if not (api_key and user_id):
@@ -121,7 +188,7 @@ def fetch_video_meta(db: Path, user_id: int, video_id: str) -> dict:
 
 # ---------------------------------------------------------------- analyze_video
 def handle_analyze_video(ctx: JobContext) -> dict:
-    from backend.services import analysis
+    from backend.services import analysis, insights
     from backend.services.transcript_core import get_transcript
 
     p = ctx.job["payload"]
@@ -129,15 +196,21 @@ def handle_analyze_video(ctx: JobContext) -> dict:
     # URL 분석은 레거시와 같이 사용자가 입력한 URL을 저장, 구독 피드는 표준 URL
     video_url = p.get("video_url") or f"https://www.youtube.com/watch?v={video_id}"
 
-    if "transcript" not in ctx.steps:
+    # 이미 분석된 영상은 LLM을 부르지 않고 끝냄 (L7). 재분석은 별도 작업(reanalyze)으로만 수행.
+    if "saved" not in ctx.steps and "llm" not in ctx.steps:
+        existing = insights.existing_insight_id(ctx.db, user_id, video_id)
+        if existing:
+            return {"insight_id": existing, "duplicate": True, "warnings": []}
+
+    # 자막은 저장 전까지만 필요 — 저장 후에는 steps에서 제거하므로(L5) 재시도 시 다시 받지 않도록 saved 이전에만 확인
+    if "saved" not in ctx.steps and "transcript" not in ctx.steps:
         ctx.progress("자막 추출 중")
         ctx.save({"transcript": get_transcript(video_id)}, "자막 추출 완료")
-    transcript = ctx.steps["transcript"]
 
     if "llm" not in ctx.steps:
         ctx.progress("AI 분석 중")
         title, category, analysis_text, model_name = analysis.run_analysis(
-            transcript, ctx.settings.google_api_key, p.get("model_option"), ctx.settings.qwen_api_key)
+            ctx.steps["transcript"], ctx.settings.google_api_key, p.get("model_option"), ctx.settings.qwen_api_key)
         ctx.save({"llm": {"title": title, "category": category, "analysis": analysis_text, "model": model_name}},
                  "AI 분석 완료")
     llm = ctx.steps["llm"]
@@ -149,6 +222,8 @@ def handle_analyze_video(ctx: JobContext) -> dict:
     channel_title = meta.get("channel_title") if p.get("fetch_meta") else p.get("channel_title")
 
     if "saved" not in ctx.steps:
+        ctx.check_lease()
+        transcript = ctx.steps["transcript"]
         with transaction(ctx.db) as conn:
             cur = conn.execute("""
                 INSERT INTO insights (video_id, video_url, title, transcript, analysis_result, user_id, published_at, category, channel_title, model_name)
@@ -160,16 +235,20 @@ def handle_analyze_video(ctx: JobContext) -> dict:
                          (insight_id, llm["title"], llm["analysis"], transcript))
             if p.get("mark_read"):  # 레거시 URL 분석: 저장 직후 읽음 처리
                 conn.execute("INSERT OR IGNORE INTO read_insights (user_id, insight_id) VALUES (?, ?)", (user_id, insight_id))
-            jobq.checkpoint_in(conn, ctx.job["id"], ctx.worker_id, {"saved": insight_id}, "저장 완료")
+            jobq.checkpoint_in(conn, ctx.job["id"], ctx.worker_id, {"saved": insight_id}, "저장 완료",
+                               drop=("transcript",))
         ctx.steps["saved"] = insight_id
+        ctx.steps.pop("transcript", None)
     insight_id = ctx.steps["saved"]
 
     warnings = []
     if "chroma" not in ctx.steps:
         try:
-            _embed_and_upsert(insight_id, video_id, llm["title"], llm["analysis"], video_url,
+            _index_if_present(ctx, insight_id, video_id, llm["title"], llm["analysis"], video_url,
                               published_at, user_id, llm["category"])
             ctx.save({"chroma": True}, "검색 색인 완료")
+        except jobq.LeaseLost:
+            raise  # 일반 오류로 삼키지 않음 — 다른 워커가 이어받음 (H4)
         except Exception as e:  # 레거시와 동일하게 분석 자체는 성공 처리, 색인은 별도 재시도 작업
             warnings.append(f"chroma: {e}")
             jobq.enqueue(ctx.db, "index_insight", {"insight_id": insight_id}, user_id=user_id,
@@ -178,6 +257,8 @@ def handle_analyze_video(ctx: JobContext) -> dict:
     if "wiki" not in ctx.steps:
         try:
             ctx.save({"wiki": _wiki_step(ctx, insight_id, user_id)}, "위키 추출 완료")
+        except jobq.LeaseLost:
+            raise
         except Exception as e:  # extract_wiki_data가 wiki_extracted=-1 기록 (관리 탭에서 재추출)
             warnings.append(f"wiki: {e}")
             ctx.save({"wiki": "error"})
@@ -188,7 +269,8 @@ def handle_analyze_video(ctx: JobContext) -> dict:
 
 # ---------------------------------------------------------------- reanalyze
 def handle_reanalyze(ctx: JobContext) -> dict:
-    """레거시 재분석과 동일하게 행을 덮어쓰고, 추가로 FTS·Chroma 색인을 갱신 (ADR-009)"""
+    """레거시 재분석과 동일하게 행을 덮어쓰고, 추가로 FTS·Chroma 색인을 갱신 (ADR-009).
+    재분석 도중 사용자가 삭제하면 색인을 되살리지 않고 종료한다 (L4)."""
     from backend.services import analysis
     from backend.services.transcript_core import get_transcript
 
@@ -197,6 +279,8 @@ def handle_reanalyze(ctx: JobContext) -> dict:
     row = ctx_conn(ctx).execute("SELECT video_id, video_url, published_at, title, analysis_result, transcript "
                                 "FROM insights WHERE id = ? AND user_id = ?", (insight_id, user_id)).fetchone()
     if not row:
+        if "llm" in ctx.steps or "saved" in ctx.steps:
+            return {"insight_id": insight_id, "skipped": "deleted"}  # 처리 중 삭제됨
         raise PermissionError(f"insight {insight_id} 없음 또는 권한 없음")
 
     if "llm" not in ctx.steps:
@@ -210,18 +294,27 @@ def handle_reanalyze(ctx: JobContext) -> dict:
     llm = ctx.steps["llm"]
 
     if "saved" not in ctx.steps:
+        ctx.check_lease()
         with transaction(ctx.db) as conn:
+            cur = conn.execute("SELECT title, analysis_result, transcript FROM insights WHERE id = ? AND user_id = ?",
+                               (insight_id, user_id)).fetchone()
+            if cur is None:  # LLM 호출 중 삭제됨 → FTS 행을 만들지 않음
+                jobq.checkpoint_in(conn, ctx.job["id"], ctx.worker_id, {"saved": False}, "삭제된 분석")
+                ctx.steps["saved"] = False
+                return {"insight_id": insight_id, "skipped": "deleted"}
             conn.execute("INSERT INTO insights_fts(insights_fts, rowid, title, analysis_result, transcript) VALUES('delete', ?, ?, ?, ?)",
-                         (insight_id, row["title"], row["analysis_result"], row["transcript"]))
+                         (insight_id, cur["title"], cur["analysis_result"], cur["transcript"]))
             conn.execute("UPDATE insights SET title = ?, category = ?, analysis_result = ?, model_name = ? WHERE id = ?",
                          (llm["title"], llm["category"], llm["analysis"], llm["model"], insight_id))
             conn.execute("INSERT INTO insights_fts(rowid, title, analysis_result, transcript) VALUES (?, ?, ?, ?)",
-                         (insight_id, llm["title"], llm["analysis"], row["transcript"]))
+                         (insight_id, llm["title"], llm["analysis"], cur["transcript"]))
             jobq.checkpoint_in(conn, ctx.job["id"], ctx.worker_id, {"saved": True}, "저장 완료")
         ctx.steps["saved"] = True
+    if ctx.steps["saved"] is False:
+        return {"insight_id": insight_id, "skipped": "deleted"}
 
     if "chroma" not in ctx.steps:
-        _embed_and_upsert(insight_id, row["video_id"], llm["title"], llm["analysis"], row["video_url"],
+        _index_if_present(ctx, insight_id, row["video_id"], llm["title"], llm["analysis"], row["video_url"],
                           row["published_at"], user_id, llm["category"])
         ctx.save({"chroma": True}, "검색 색인 완료")
     return {"insight_id": insight_id, "title": llm["title"], "model": llm["model"]}
@@ -234,8 +327,9 @@ def handle_index_insight(ctx: JobContext) -> dict:
                                 "FROM insights WHERE id = ?", (iid,)).fetchone()
     if not row:
         return {"skipped": "deleted"}
-    _embed_and_upsert(row["id"], row["video_id"], row["title"], row["analysis_result"], row["video_url"],
-                      row["published_at"], row["user_id"], row["category"])
+    if not _index_if_present(ctx, row["id"], row["video_id"], row["title"], row["analysis_result"], row["video_url"],
+                             row["published_at"], row["user_id"], row["category"]):
+        return {"skipped": "deleted"}
     return {"insight_id": iid}
 
 

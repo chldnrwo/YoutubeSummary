@@ -1,13 +1,26 @@
-streamlit>=1.34.0
-youtube-transcript-api>=0.6.1
-google-generativeai>=0.3.0
-google-genai>=0.3.0
-google-api-python-client>=2.100.0
-google-auth-oauthlib>=1.1.0
-requests>=2.31.0
-apscheduler>=3.10.0
-extra-streamlit-components>=0.1.71
-chromadb>=0.4.24
-pandas>=2.0.0
-lxml
-openai>=1.0.0
+# 운영 의존성 — Python 3.12에서 검증된 버전으로 고정 (2026-12, backend 테스트·벤치 통과 환경)
+# 레거시 Streamlit(롤백 경로)과 신규 스택(FastAPI + Worker + Chroma 서버)이 같은 venv를 쓰므로 함께 둡니다.
+# 의존성을 올릴 때는 requirements-dev.txt로 테스트를 통과시킨 뒤 이 파일의 버전을 갱신하세요.
+
+# --- 신규 스택 ---
+fastapi==0.168.1
+uvicorn[standard]==0.57.0
+filelock==4.6.1
+pydantic==2.14.4
+apscheduler==3.11.3
+chromadb==1.5.9
+
+# --- 분석·검색·외부 API (Frozen 로직이 사용) ---
+google-generativeai==0.8.6
+google-genai==3.9.0
+google-api-python-client==2.204.1
+google-auth-oauthlib==1.5.0
+youtube-transcript-api==1.2.6
+requests==2.34.2
+openai==3.69.1
+lxml==6.2.1
+pandas==3.1.2
+
+# --- 레거시 Streamlit (롤백 경로. 전환 안정화 후 제거) ---
+streamlit==1.68.0
+extra-streamlit-components==0.1.81

@@ -17,12 +17,14 @@ def _set_session_cookie(response: Response, settings: Settings, session_id: str)
 
 @router.get("/me")
 def me(request: Request, settings: Settings = Depends(get_app_settings)):
-    user = auth.session_user(settings.db_path, request.cookies.get(auth.SESSION_COOKIE))
+    user = auth.user_from_cookies(settings.db_path, request.cookies, is_allowed=settings.login_allowed)
     if user is None:
         return {"authenticated": False, "dev_login": settings.dev_login}
+    if not settings.login_allowed(user.channel_id):
+        return {"authenticated": False, "dev_login": settings.dev_login, "not_allowed": True}
     auth.touch(settings.db_path, user.session_id)
-    return {"authenticated": True, "user": {"id": user.user_id, "name": user.name,
-                                            "profile_image": user.profile_image, "channel_id": user.channel_id}}
+    return {"authenticated": True, "user": {"id": user.user_id, "name": user.name, "profile_image": user.profile_image,
+                                            "channel_id": user.channel_id, "is_admin": settings.is_admin(user.channel_id)}}
 
 
 @router.get("/login")
@@ -46,7 +48,10 @@ class CallbackIn(BaseModel):
 def callback(body: CallbackIn, request: Request, response: Response, settings: Settings = Depends(get_app_settings)):
     try:
         session_id = auth.finish_login(settings.db_path, settings.public_origin.rstrip("/"), body.code, body.state,
-                                       request.cookies.get(auth.OAUTH_STATE_COOKIE))
+                                       request.cookies.get(auth.OAUTH_STATE_COOKIE), is_allowed=settings.login_allowed)
+    except auth.NotAllowedError as e:
+        response.delete_cookie(auth.OAUTH_STATE_COOKIE, path="/")
+        raise HTTPException(403, str(e))
     except auth.AuthError as e:
         response.delete_cookie(auth.OAUTH_STATE_COOKIE, path="/")
         raise HTTPException(400, str(e))
@@ -57,10 +62,12 @@ def callback(body: CallbackIn, request: Request, response: Response, settings: S
 
 @router.post("/logout")
 def logout(request: Request, response: Response, settings: Settings = Depends(get_app_settings)):
-    sid = request.cookies.get(auth.SESSION_COOKIE)
-    if sid:
+    for sid in auth.request_session_ids(request.cookies):  # 신규·레거시 쿠키의 세션을 모두 종료
         auth.logout(settings.db_path, sid)
     response.delete_cookie(auth.SESSION_COOKIE, path="/")
+    if request.cookies.get(auth.LEGACY_SESSION_COOKIE):
+        # 레거시 쿠키는 JS 쿠키 매니저가 만든 non-httpOnly 쿠키라 서버가 지울 수 있음 (세션 행도 삭제했으므로 무효)
+        response.delete_cookie(auth.LEGACY_SESSION_COOKIE, path="/")
     return {"ok": True}
 
 

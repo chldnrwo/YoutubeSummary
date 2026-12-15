@@ -55,7 +55,14 @@ export default function UrlAnalysis() {
       watch(r.job_id, '영상 분석')
       toast({ kind: 'info', text: r.created ? '📝 분석 대기열에 추가했습니다. 다른 화면으로 이동해도 계속 진행됩니다.' : '⏳ 이미 분석 중인 영상입니다.' })
     } catch (err: any) {
-      setError(`❌ ${err.message}`)
+      if (err.detail?.code === 'already_analyzed') {
+        // 중복 제출 방지: 새로 분석하지 않고 기존 분석을 보여줌 (다시 분석하려면 상세 화면의 재분석)
+        setInsightId(err.detail.insight_id)
+        setJobId(null)
+        toast({ kind: 'info', text: 'ℹ️ 이미 분석한 영상입니다. 기존 분석을 표시합니다. 다시 분석하려면 상세 화면에서 재분석하세요.' })
+      } else {
+        setError(`❌ ${err.message}`)
+      }
     } finally {
       setSubmitting(false)
     }

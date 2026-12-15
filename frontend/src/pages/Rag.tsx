@@ -30,9 +30,12 @@ export default function Rag() {
   // 세션 전환 시 기록 로드 (방금 만든 세션은 화면 상태 유지)
   useEffect(() => {
     if (sessionId && justCreated.current === sessionId) return
-    setMsgs(sessionId ? (history.data ?? []).map((m) => ({ query: m.query, response: m.response })) : [])
+    setMsgs(sessionId ? (history.data ?? []).map((m) => ({ query: m.query, response: m.response, citations: m.citations })) : [])
   }, [sessionId, history.data])
-  useEffect(() => () => { abort.current?.abort() }, [])
+  // 화면을 떠나도 요청은 끊지 않는다: 서버가 답변·인용을 끝까지 만들어 저장하므로, 돌아오면 대화 기록에 나타난다 (L3).
+  // 언마운트 후에는 상태 갱신만 무시.
+  const alive = useRef(true)
+  useEffect(() => () => { alive.current = false; qc.invalidateQueries({ queryKey: ['rag'] }) }, [qc])
   useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }) }, [msgs])
 
   const update = (fn: (m: Msg) => Msg) => setMsgs((ms) => [...ms.slice(0, -1), fn(ms[ms.length - 1])])
@@ -48,6 +51,7 @@ export default function Rag() {
     try {
       const body = { query: q, session_id: sessionId, category: category === '전체' ? null : category, period: period || null }
       for await (const ev of postSSE('/api/rag/ask', body, abort.current.signal)) {
+        if (!alive.current) continue // 화면을 떠난 뒤에는 읽기만 하고 화면·라우팅은 건드리지 않음
         if (ev.event === 'stage') update((m) => ({ ...m, stage: ev.data.stage }))
         else if (ev.event === 'delta') update((m) => ({ ...m, response: m.response + ev.data.text }))
         else if (ev.event === 'error') update((m) => ({ ...m, pending: false, error: ev.data.message }))

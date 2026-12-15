@@ -20,6 +20,12 @@ function Card({ v, feedKey }: { v: FeedVideo; feedKey: QueryKey }) {
       watch(r.job_id, `'${v.title.slice(0, 20)}...' 분석`)
       toast({ kind: 'info', text: `📝 '${v.title.slice(0, 20)}...' 분석 대기열 추가!` })
     } catch (e: any) {
+      if (e.detail?.code === 'already_analyzed') {
+        setStatus('done')
+        qc.invalidateQueries({ queryKey: ['feed'] })
+        toast({ kind: 'info', text: 'ℹ️ 이미 분석한 영상입니다.' })
+        return
+      }
       setStatus('error')
       toast({ kind: 'error', text: e.message })
     }
