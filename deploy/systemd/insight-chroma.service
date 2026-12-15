@@ -1,0 +1,13 @@
+[Unit]
+Description=Insight Pipeline - Chroma server (single owner of chroma_db)
+After=network.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/YoutubeSummary
+ExecStart=/home/ubuntu/YoutubeSummary/venv/bin/chroma run --path /home/ubuntu/YoutubeSummary/chroma_db --host 127.0.0.1 --port 8001
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

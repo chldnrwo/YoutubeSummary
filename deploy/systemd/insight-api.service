@@ -1,0 +1,18 @@
+[Unit]
+Description=Insight Pipeline - FastAPI
+After=network.target insight-chroma.service
+Requires=insight-chroma.service
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/YoutubeSummary
+EnvironmentFile=/etc/insight-pipeline/insight.env
+# 워커 프로세스 1개 + 스레드풀(동기 핸들러). SQLite·Chroma 동시성 설계(ADR-011/012)와 일치
+ExecStart=/home/ubuntu/YoutubeSummary/venv/bin/uvicorn backend.api.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=on-failure
+RestartSec=3
+# 최초 기동 시 1회성 마이그레이션(FTS 재구축 등)이 길 수 있음
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target

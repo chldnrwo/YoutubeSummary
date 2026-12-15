@@ -1,0 +1,19 @@
+[Unit]
+Description=Insight Pipeline - job queue worker (+ weekday 18:00 stock fetch)
+After=network.target insight-chroma.service
+Requires=insight-chroma.service
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/YoutubeSummary
+EnvironmentFile=/etc/insight-pipeline/insight.env
+ExecStart=/home/ubuntu/YoutubeSummary/venv/bin/python -m backend.worker --concurrency 3
+Restart=on-failure
+RestartSec=5
+# 종료 시 진행 중 작업은 리스 만료 후 다른 Worker/재기동 시 체크포인트부터 재개 (ADR-012)
+KillSignal=SIGTERM
+TimeoutStopSec=30
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target
