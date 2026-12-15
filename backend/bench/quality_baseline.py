@@ -122,8 +122,14 @@ def run_analysis(analyze_fn, api_key: str, runs: int, out_dir: Path) -> list[dic
     return results
 
 
-def run_rag(agent_cls, rag_module, api_key: str, out_dir: Path) -> list[dict]:
+def run_rag(agent_cls, rag_module, api_key: str, out_dir: Path, stream: bool = False) -> list[dict]:
+    """stream=True: 신규 경로(rag_stream shim)로 최종 답변을 스트리밍하며 첫 토큰 시각(TTFT)을 기록"""
     captured: dict = {}
+    tls = None
+    if stream:
+        from backend.services import rag_stream
+        rag_stream.install()
+        tls = rag_stream._tls
     orig_hybrid = rag_module.hybrid_search
 
     def recording_hybrid(**kw):
@@ -138,7 +144,14 @@ def run_rag(agent_cls, rag_module, api_key: str, out_dir: Path) -> list[dict]:
             captured.clear()
             agent = agent_cls(db_path=str(TEST_DB), chroma_path=str(TEST_CHROMA), api_key=api_key, user_id=1)
             t0 = time.time()
-            resp = agent.answer(q, filters={"category": cat} if cat else None)
+            first: dict = {}
+            if tls is not None:
+                tls.sink = lambda text: (text and "t" not in first) and first.update(t=time.time())
+            try:
+                resp = agent.answer(q, filters={"category": cat} if cat else None)
+            finally:
+                if tls is not None:
+                    tls.sink = None
             elapsed = time.time() - t0
             top = next((s for s in resp.retrieval_log if s.get("step") == 2), {})
             results.append({
@@ -147,6 +160,7 @@ def run_rag(agent_cls, rag_module, api_key: str, out_dir: Path) -> list[dict]:
                 "reranked_top5": [d["id"] for d in top.get("top_docs", [])],
                 "citations": [c.source_id for c in resp.citations],
                 "answer_chars": len(resp.answer),
+                **({"ttft_s": round(first["t"] - t0, 2)} if "t" in first else {}),
             })
             print(f"[RAG] {q[:20]}… {elapsed:.1f}s", file=sys.stderr)
     finally:
@@ -183,6 +197,10 @@ def summarize(analysis: list[dict], rag: list[dict]) -> dict:
             "latency_max_s": max(r["latency_s"] for r in rag),
             "answers_nonempty": sum(r["answer_chars"] > 0 for r in rag),
         }
+        ttft = [r["ttft_s"] for r in rag if "ttft_s" in r]
+        if ttft:
+            out["rag"]["ttft_median_s"] = statistics.median(ttft)
+            out["rag"]["ttft_max_s"] = max(ttft)
     return out
 
 
@@ -207,14 +225,15 @@ def main() -> None:
         analyze_fn = lambda t, k: ns.analyze_with_gemini(t, k)  # noqa: E731 — 운영 기본 경로
     else:
         from backend.services import analysis as svc
-        analyze_fn = lambda t, k: svc.analyze_with_gemini(t, k)  # noqa: E731
+        # 신규 Worker의 실제 호출 경로 (pipeline → analysis.run_analysis, 기본 옵션 flash-lite)
+        analyze_fn = lambda t, k: svc.run_analysis(t, k, "flash-lite")  # noqa: E731
 
     import rag_agent
     out_dir = REPO_ROOT / "data" / "baseline" / args.label
     out_dir.mkdir(parents=True, exist_ok=True)
 
     analysis = [] if args.skip_analysis else run_analysis(analyze_fn, api_key, args.runs, out_dir)
-    rag = [] if args.skip_rag else run_rag(rag_agent.RAGAgent, rag_agent, api_key, out_dir)
+    rag = [] if args.skip_rag else run_rag(rag_agent.RAGAgent, rag_agent, api_key, out_dir, stream=args.impl == "new")
     (out_dir / "analysis.json").write_text(json.dumps(analysis, ensure_ascii=False, indent=2), encoding="utf-8")
 
     summary = summarize(analysis, rag)

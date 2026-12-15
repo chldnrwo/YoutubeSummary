@@ -1,0 +1,8 @@
+{
+  "method": "운영 빌드(frontend/dist)를 FastAPI FRONTEND_DIST로 서빙, 내장 브라우저(표시 상태)에서 메뉴 링크 클릭 → 스켈레톤이 사라지고 다음 프레임 페인트까지. 측정 해상도 ≈ 2프레임(33ms)",
+  "first_visit_ms": {"/feed": 35, "/wiki": 770, "/stocks": 51, "/consensus": 34, "/newspapers": 51, "/summary": 108, "/rag": 33, "/": 41},
+  "first_visit_note": "/wiki 770ms는 서버 기동 직후 첫 위키 조회(SQLite 콜드). 웜 상태 API 122~126ms",
+  "revisit_ms": {"/feed": [34,34,34,34], "/wiki": [49,35,35,34], "/stocks": [34,34,35,35], "/consensus": [36,34,34,34], "/newspapers": [84,52,71,72], "/summary": [34,34,36,34], "/rag": [34,34,34,34], "/": [34,34,34,34]},
+  "revisit_p50_ms": 34,
+  "revisit_p95_ms": 72
+}

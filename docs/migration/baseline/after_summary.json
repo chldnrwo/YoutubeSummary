@@ -1,0 +1,75 @@
+{
+  "analysis": {
+    "alsangmu": {
+      "runs": 3,
+      "parsed_title_rate": 1.0,
+      "categories": [
+        "IT/반도체"
+      ],
+      "chars_median": 5919,
+      "part_headings_min": 3,
+      "numbers_median": 16,
+      "latency_median_s": 12.96,
+      "eval_preserved_count_min": 9,
+      "eval_preserved_count_median": 9,
+      "eval_total_checks_min": 9,
+      "eval_total_checks_median": 9,
+      "eval_preservation_pct_min": 100.0,
+      "eval_preservation_pct_median": 100.0,
+      "eval_repetition_rate_min": 6.460945033751206,
+      "eval_repetition_rate_median": 7.09353421217828,
+      "eval_roleplay_count_min": 0,
+      "eval_roleplay_count_median": 0
+    },
+    "id1718": {
+      "runs": 3,
+      "parsed_title_rate": 1.0,
+      "categories": [
+        "IT/반도체"
+      ],
+      "chars_median": 4805,
+      "part_headings_min": 3,
+      "numbers_median": 25,
+      "latency_median_s": 9.14
+    },
+    "id861": {
+      "runs": 3,
+      "parsed_title_rate": 1.0,
+      "categories": [
+        "IT/반도체"
+      ],
+      "chars_median": 4067,
+      "part_headings_min": 3,
+      "numbers_median": 36,
+      "latency_median_s": 8.77,
+      "eval_themes_preserved_min": 3,
+      "eval_themes_preserved_median": 3,
+      "eval_themes_total_min": 4,
+      "eval_themes_total_median": 4,
+      "eval_theme_preservation_pct_min": 75.0,
+      "eval_theme_preservation_pct_median": 75.0,
+      "eval_strict_gt_count_min": 4,
+      "eval_strict_gt_count_median": 5,
+      "eval_loose_gt_count_min": 4,
+      "eval_loose_gt_count_median": 5,
+      "eval_strict_gt_pct_min": 40.0,
+      "eval_strict_gt_pct_median": 50.0,
+      "eval_loose_gt_pct_min": 40.0,
+      "eval_loose_gt_pct_median": 50.0,
+      "eval_repetition_rate_min": 4.288939051918736,
+      "eval_repetition_rate_median": 5.476451259583789,
+      "eval_roleplay_count_min": 0,
+      "eval_roleplay_count_median": 0,
+      "eval_distortion_count_min": 0,
+      "eval_distortion_count_median": 0
+    }
+  },
+  "rag": {
+    "queries": 15,
+    "latency_median_s": 4.95,
+    "latency_max_s": 5.78,
+    "answers_nonempty": 15,
+    "ttft_median_s": 3.75,
+    "ttft_max_s": 4.15
+  }
+}

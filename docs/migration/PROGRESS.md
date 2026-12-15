@@ -22,18 +22,24 @@
 - [x] Step 3: 영속 작업 큐 + Worker + Chroma 동시성 (ADR-011~013)
 - [x] Step 4: FastAPI (인증, CSRF, 권한, 라우터, RAG SSE) (ADR-014~016, docs/migration/API.md)
 - [x] Step 5: React + Vite + TanStack Query 프론트엔드 (ADR-017~018)
-- [ ] Step 6: 동등성·품질·성능 검증
+- [x] Step 6: 동등성·품질·성능 검증 (BENCHMARK.md 6절)
 - [ ] Step 7: 배포 준비 문서 (실행 금지)
 
 ## 현재 단계
-Step 6 시작 전 (Step 5 커밋 완료)
+Step 7 시작 전 (Step 6 커밋 완료)
 
-## 다음 작업 (Step 6: 동등성·품질·성능 검증)
-- 기능 동등성: 메뉴 8개 체크리스트를 브라우저로 확인 (Step 5 스모크에서 URL 분석·상세·피드 오류 처리·RAG 스트리밍·위키·주식·컨센서스·요약은 mock으로 확인됨). 남은 것: 재분석, 신문 발행, 주식 수집(네이버 실호출 최소), 위키 병합, 삭제·읽음 처리
-- 데이터 호환: 신규 시스템이 쓴 DB를 레거시 Streamlit으로 열어 확인 (반대 방향도)
-- 분석 품질: `quality_baseline --label after --impl new` (live 상한: 분석 9회, RAG 15개)
-- 성능: mock 모드 앱 자체 지연(API p50/p95, 메뉴 전환, 첫 화면) vs 외부 지연 분리 → BENCHMARK.md
-- 위키 all_claims(383ms) 최적화 검토
+## Step 6 결과 요약 (상세: BENCHMARK.md 6절)
+- 목표 달성: 메뉴 전환 p95 72ms(캐시 히트), 위키 122ms(레거시 10.5s), 제출 블로킹 2.9ms, 동시 5명 오류 0건, 레거시 호환(신규 DB에서 레거시 전 메뉴 오류 0건)
+- 미달·판단 필요:
+  - RAG 첫 토큰 3.75s(목표 3s): Frozen 검색 흐름의 외부 LLM 2회가 대부분이라 범위 밖
+  - id861 GT 커버리지 표본(이전 6/7/6 → 이후 5/4/5): 요청 바이트 동일, LLM 변동으로 판단. 추가 표본(live 호출)은 사용자 승인 필요
+- 도구: `backend.bench.app_latency`(신규 서버 지연·동시 사용자), `quality_baseline --impl new`(Worker와 같은 경로, RAG 스트리밍 TTFT), `legacy_apptest --src-db`(데이터 호환)
+
+## 다음 작업 (Step 7: 배포 준비 — 문서·파일만, 실행 금지)
+- `deploy/`: systemd 유닛(insight-api, insight-worker, insight-chroma), Nginx 사이트 설정(dist 정적 서빙, /api 프록시, SSE 버퍼링 off, CSP에 i.ytimg.com), deploy.yml 초안(비활성)
+- `docs/migration/RUNBOOK.md`: 운영 DB 백업 → 마이그레이션(오프라인 FTS 재구축 소요 시간 명시) → 전환 → 검증 → 롤백(Streamlit 재기동)
+- Google OAuth redirect URI: 사이트 루트 그대로(변경 불필요) 확인 문구
+- 병행 운영 시 FTS 어긋남(ADR-013), hidden_videos UNIQUE(ADR-016), 쿠키(ADR-014) 주의 사항
 
 ## 프론트엔드 (Step 5)
 - 구조: `frontend/src/{api(client·hooks·types), lib(jobs·format), components, pages, styles}`
@@ -77,3 +83,4 @@ Step 6 시작 전 (Step 5 커밋 완료)
 - (Step 3) 5589ebf feat(worker): SQLite 영속 작업 큐·Worker·Chroma 단일 소유자
 - (Step 4) e738fea feat(api): FastAPI 인증·CSRF·권한·라우터·RAG 스트리밍
 - (Step 5) 9a8fa9f feat(web): React+Vite+TanStack Query 프론트엔드
+- (Step 6) test: 마이그레이션 검증 결과

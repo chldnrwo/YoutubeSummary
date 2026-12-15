@@ -43,19 +43,19 @@ FAKE_CREDS = json.dumps({
 })
 
 
-def prepare(fresh: bool) -> None:
+def prepare(fresh: bool, src_db: Path = SRC_DB, src_chroma: Path = SRC_CHROMA) -> None:
     BENCH_DIR.mkdir(parents=True, exist_ok=True)
     for m in MODULES:
         shutil.copy2(REPO_ROOT / m, BENCH_DIR / m)
     (BENCH_DIR / "config.json").write_text(json.dumps({"GOOGLE_API_KEY": "", "QWEN_API_KEY": ""}), encoding="utf-8")
     db = BENCH_DIR / "insights.db"
     if fresh or not db.exists():
-        src = sqlite3.connect(f"file:{SRC_DB}?mode=ro", uri=True)
+        src = sqlite3.connect(f"file:{src_db}?mode=ro", uri=True)
         dst = sqlite3.connect(db)
         src.backup(dst)
         dst.close(); src.close()
     if fresh or not (BENCH_DIR / "chroma_db").exists():
-        shutil.copytree(SRC_CHROMA, BENCH_DIR / "chroma_db", dirs_exist_ok=True)
+        shutil.copytree(src_chroma, BENCH_DIR / "chroma_db", dirs_exist_ok=True)
 
 
 def _sample_videos(n: int = 60) -> list[dict]:
@@ -131,8 +131,10 @@ def main() -> None:
     ap.add_argument("--fresh", action="store_true")
     ap.add_argument("--migrate", action="store_true", help="벤치 DB에 backend 마이그레이션(인덱스) 적용")
     ap.add_argument("--out", default="legacy_app_latency.json")
+    ap.add_argument("--src-db", type=Path, default=SRC_DB, help="복사 원본 DB (예: 신규 시스템이 쓴 사본 → 데이터 호환 확인)")
+    ap.add_argument("--src-chroma", type=Path, default=SRC_CHROMA)
     args = ap.parse_args()
-    prepare(args.fresh)
+    prepare(args.fresh, args.src_db, args.src_chroma)
     if args.migrate:
         from backend.core.migrations import migrate
         migrate(BENCH_DIR / "insights.db")
