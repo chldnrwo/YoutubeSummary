@@ -76,4 +76,4 @@ Step 6 시작 전 (Step 5 커밋 완료)
 - (Step 2) 61c3d6b refactor: 비UI 로직을 backend/services로 분리 (로직 무변경)
 - (Step 3) 5589ebf feat(worker): SQLite 영속 작업 큐·Worker·Chroma 단일 소유자
 - (Step 4) e738fea feat(api): FastAPI 인증·CSRF·권한·라우터·RAG 스트리밍
-- (Step 5) feat(web): React+Vite+TanStack Query 프론트엔드
+- (Step 5) 9a8fa9f feat(web): React+Vite+TanStack Query 프론트엔드
