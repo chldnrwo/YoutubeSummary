@@ -7,9 +7,9 @@
 - CHROMA_PATH: ChromaDB 경로 (기본: production은 <repo>/chroma_db, 그 외 data/test/chroma_db)
 - INSIGHT_CONFIG_PATH: config.json 경로 (기본 <repo>/config.json)
 - LLM_MODE: mock | live (기본: production은 live, 그 외 mock)
-- ALLOWED_CHANNEL_IDS: 로그인을 허용할 YouTube 채널 ID 목록(쉼표 구분). 운영(production)에서 비어 있으면 **모두 거부**(fail-closed).
-  비운영 환경에서는 비어 있으면 모두 허용(개발·테스트 편의). 값은 운영 전환 전에 사용자가 직접 설정해야 합니다.
-- ADMIN_CHANNEL_IDS: 전역 설정(팩트시트 등)을 수정할 수 있는 관리자 채널 ID 목록. 운영에서 비어 있으면 관리자 없음.
+- ALLOWED_CHANNEL_IDS: 로그인을 허용할 YouTube 채널 ID 목록(쉼표 구분). **비어 있으면 모두 허용**(Google OAuth 동의 화면의
+  테스트 사용자 제한에 맡김). 값을 지정하면 그 채널만 로그인 가능(기존 세션 포함).
+- ADMIN_CHANNEL_IDS: 전역 설정(팩트시트 등)을 수정할 수 있는 관리자 채널 ID 목록. 운영에서 비어 있으면 관리자 없음(수정 불가).
   (config.json의 allowed_channel_ids / admin_channel_ids 배열로도 지정 가능, 환경변수가 우선)
 - CHROMA_HOST / CHROMA_PORT: Chroma 서버 모드 접속 정보 (미지정 시 로컬 PersistentClient)
 
@@ -61,9 +61,9 @@ class Settings:
             return {}
 
     def login_allowed(self, channel_id: str | None) -> bool:
-        """허용 목록에 있는 채널만 로그인 (운영은 목록이 비어 있으면 아무도 불가 — 사용자가 설정해야 함)"""
+        """목록이 비어 있으면 모두 허용(Google 동의 화면 제한에 위임), 지정하면 그 채널만"""
         if not self.allowed_channel_ids:
-            return not self.is_production
+            return True
         return bool(channel_id) and channel_id in self.allowed_channel_ids
 
     def is_admin(self, channel_id: str | None) -> bool:
@@ -73,8 +73,8 @@ class Settings:
 
     @property
     def access_configured(self) -> bool:
-        """운영에서 허용 계정·관리자가 설정되었는지 (헬스체크·런북 점검용)"""
-        return bool(self.allowed_channel_ids) and bool(self.admin_channel_ids)
+        """운영에서 관리자가 설정되었는지 (헬스체크·런북 점검용). 허용 목록은 선택 사항"""
+        return bool(self.admin_channel_ids)
 
     @property
     def google_api_key(self) -> str:

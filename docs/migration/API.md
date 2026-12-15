@@ -3,7 +3,7 @@
 실행: `uvicorn backend.api.main:app --port 8000` (개발 문서: `/api/docs`, production에서는 비활성)
 
 ## 공통 규칙
-- **인증**: 세션 쿠키 `ip_session`(httpOnly, SameSite=Lax, 운영 Secure, 30일). 레거시 쿠키 `login_session_id`는 **읽기만** 합니다(ADR-019). 없거나 만료되면 401, 허용 목록(`ALLOWED_CHANNEL_IDS`)에 없는 계정이면 403. 예외: `/api/auth/*`, `/api/health`.
+- **인증**: 세션 쿠키 `ip_session`(httpOnly, SameSite=Lax, 운영 Secure, 30일). 레거시 쿠키 `login_session_id`는 **읽기만** 합니다(ADR-019). 없거나 만료되면 401, `ALLOWED_CHANNEL_IDS`를 지정한 경우 목록에 없는 계정이면 403(비어 있으면 모두 허용). 예외: `/api/auth/*`, `/api/health`.
 - **CSRF**: 변경 메서드(POST/PUT/PATCH/DELETE)는 ① Origin(없으면 Referer)이 `PUBLIC_ORIGIN`/`ALLOWED_ORIGINS`에 있어야 하고, ② `X-CSRF-Token` 헤더가 `csrf_token` 쿠키와 같아야 합니다. `csrf_token` 쿠키는 어떤 응답에서든 없으면 발급되며, JS에서 읽을 수 있습니다. 어기면 403.
 - **권한**: user_id는 세션에서만 얻습니다. 다른 사용자의 리소스와 존재하지 않는 리소스는 모두 **404**로 응답해 구분하지 않습니다.
 - **오류 형식**: `{"detail": "한국어 메시지"}`. 검증 오류는 422.

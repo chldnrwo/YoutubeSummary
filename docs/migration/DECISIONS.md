@@ -117,7 +117,7 @@
 
 **쿠키·접근 제어 (H3·L8)**
 - **H3** 신규 로그인은 별도 쿠키 `ip_session`(httpOnly)을 씁니다. 같은 이름 `login_session_id`를 httpOnly로 심으면 레거시 JS 쿠키 매니저가 읽기·덮어쓰기·삭제를 못 해 롤백 후 로그인 루프가 생깁니다. 신규 API는 `ip_session`을 우선, 없으면 레거시 `login_session_id`를 폴백으로 읽습니다(레거시에서 로그인한 브라우저도 그대로 로그인). 신규 스택은 레거시 쿠키를 절대 쓰지 않으며, 로그아웃만 두 세션을 모두 종료하고 두 쿠키를 지웁니다.
-- **L8** 로그인 허용 목록 `ALLOWED_CHANNEL_IDS`(YouTube 채널 ID, env 또는 config.json `allowed_channel_ids`)와 관리자 `ADMIN_CHANNEL_IDS`. **운영에서 비어 있으면 모두 거부(fail-closed)**: 실제 값은 임의로 정하지 않았고, 운영 전환 전에 사용자가 설정해야 합니다(RUNBOOK 3절, `/api/health`의 `access_configured`). 비운영은 비어 있으면 모두 허용(개발·테스트). 허용 검사는 OAuth 완료 시 **사용자 행을 만들기 전**과 모든 요청(기존 세션 포함)에서 수행. 팩트시트 `PUT`은 관리자만(UI는 비관리자에게 읽기 전용).
+- **L8** 로그인 허용 목록 `ALLOWED_CHANNEL_IDS`(선택, env 또는 config.json `allowed_channel_ids`)와 관리자 `ADMIN_CHANNEL_IDS`. **허용 목록이 비어 있으면 모두 허용**합니다(사용자 결정: Google OAuth 동의 화면의 테스트 사용자 제한에 위임. 단 동의 화면을 '프로덕션'으로 게시하면 누구나 로그인하므로 그때는 목록을 채워야 함). 목록을 지정하면 OAuth 완료 시 사용자 행을 만들기 전과 모든 요청(기존 세션 포함)에서 검사합니다. 관리자는 **운영에서 비어 있으면 아무도 없음**(팩트시트 수정 불가, `/api/health`의 `access_configured=false`). 실제 관리자 값은 임의로 정하지 않았고 전환 전에 사용자가 설정합니다. 팩트시트 `PUT`은 관리자만(UI는 비관리자에게 읽기 전용).
 
 **작업 큐·Worker (H4·H5·M4·L4~L7)**
 - **H4** 하트비트 스레드가 DB 오류(잠금 등)로 죽지 않고 5초 간격으로 재시도(리스 120초 안에 복구). `JobContext`는 리스 상실을 감지하면 다음 체크포인트·진행 기록에서 `LeaseLost`로 중단. chroma·wiki 단계의 `except Exception`이 `LeaseLost`를 삼키던 문제 수정(재등록·오류 기록 없이 상위로 전파).

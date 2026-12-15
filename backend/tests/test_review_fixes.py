@@ -524,10 +524,10 @@ def test_legacy_cookie_session_still_works_and_rollback_cookie_is_not_blocked(ap
 
 
 # ---------------------------------------------------------------- L8 접근 제어
-def test_production_without_allowlist_denies_everyone_and_non_production_allows(tmp_path, synth_db):
+def test_empty_allowlist_allows_all_but_admin_is_fail_closed_in_production(tmp_path, synth_db):
     prod = build_settings({"APP_ENV": "production", "INSIGHT_DB_PATH": str(synth_db), "CHROMA_PATH": str(tmp_path / "c"),
                            "INSIGHT_CONFIG_PATH": str(tmp_path / "none.json")})
-    assert not prod.login_allowed("UC1") and not prod.is_admin("UC1") and not prod.access_configured
+    assert prod.login_allowed("UC1") and not prod.is_admin("UC1") and not prod.access_configured  # 허용 목록 비면 모두 허용, 관리자는 없음
     prod2 = build_settings({"APP_ENV": "production", "INSIGHT_DB_PATH": str(synth_db), "CHROMA_PATH": str(tmp_path / "c"),
                             "INSIGHT_CONFIG_PATH": str(tmp_path / "none.json"),
                             "ALLOWED_CHANNEL_IDS": "UC1, UC2", "ADMIN_CHANNEL_IDS": "UC1"})

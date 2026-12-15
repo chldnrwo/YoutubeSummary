@@ -34,7 +34,7 @@
 - [x] L1 SSE 재연결 · L2 낙관적 업데이트 복구 · L3 RAG 저장·인용 · L4 삭제 경쟁 · L5 보존 정책 · L6 스케줄 복구 · L7 중복 제출 방지 · L8 허용 목록·관리자
 - [x] hidden_videos 격리(v8) 확인·수정 / RAG 첫 토큰은 범위 밖(검색 로직 무변경)
 - 검증: backend 117 테스트 통과(운영 사본 없이 87개), 프론트 vitest 19개·typecheck·build 통과, check_frozen 48개 동일
-- **사용자 설정 필요(운영 전환 전)**: `ALLOWED_CHANNEL_IDS`, `ADMIN_CHANNEL_IDS`(비면 운영 로그인 전부 거부), GitHub `production` 환경 Required reviewers
+- **사용자 설정 필요(운영 전환 전)**: `ADMIN_CHANNEL_IDS`(비면 팩트시트 수정 불가), 선택: `ALLOWED_CHANNEL_IDS`(비면 모두 허용, Google 동의 화면 제한에 위임), GitHub `production` 환경 Required reviewers
 - 한계: 브라우저 E2E는 없음(컴포넌트·API 테스트로 대체). requirements는 직접 의존성만 고정(전이 lock 아님)
 
 ## 승인이 필요한 결정

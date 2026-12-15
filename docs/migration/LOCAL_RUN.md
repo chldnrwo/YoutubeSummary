@@ -20,7 +20,7 @@ powershell -File scripts/local-stack.ps1 reset-data      # 중지 후 data/run �
 
 ## 테스트 계정
 - 신규: 개발용 로그인(`DEV_LOGIN=1`, production에서는 무시됨). 사용자 id 1=DD, 2=D D. 다른 사용자로 보려면 `POST /api/auth/dev-login {"user_id":2}` 또는 사용자 테이블의 id를 쓰세요.
-- 허용 계정 목록은 비운영이라 비어 있으면 모두 허용입니다(운영은 `ALLOWED_CHANNEL_IDS` 필수).
+- `ALLOWED_CHANNEL_IDS`가 비어 있으면 모두 허용입니다(운영 포함).
 - 실제 Google 로그인은 로컬에 `client_secret.json`·등록된 redirect URI(localhost:5173)가 없어 사용할 수 없습니다.
 
 ## 실제 Gemini 호출

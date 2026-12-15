@@ -39,7 +39,7 @@ cp config.json backups/config_$TS.json
 2. `venv/bin/pip install -r requirements.txt`
 3. 프론트 빌드: CI 산출물을 업로드하거나, 서버에 Node 18 이상이 있으면 `cd frontend && npm ci && npm run build`.
 4. 환경 파일: `sudo mkdir -p /etc/insight-pipeline && sudo cp deploy/insight.env.example /etc/insight-pipeline/insight.env` → `<도메인>` 수정 → `sudo chmod 640`, `sudo chown root:ubuntu`.
-5. **접근 제어 설정 (필수, L8)**: `ALLOWED_CHANNEL_IDS`(로그인을 허용할 YouTube 채널 ID, 쉼표 구분)와 `ADMIN_CHANNEL_IDS`(전역 팩트시트 수정 권한)를 **직접** 채웁니다. 이 값은 임의로 정하지 않았습니다. 비워 두면 운영에서는 **모든 로그인이 거부**됩니다(fail-closed). 채널 ID는 `sqlite3 insights.db "select id,name,channel_id from users"`로 확인합니다. 설정 후 `curl -fsS http://127.0.0.1:8000/api/health`의 `access_configured`가 `true`인지 확인하세요.
+5. **접근 제어 설정 (L8)**: `ADMIN_CHANNEL_IDS`(전역 팩트시트를 수정할 채널 ID, 쉼표 구분)를 **직접** 채웁니다(임의로 정하지 않았음). 비워 두면 아무도 팩트시트를 수정할 수 없습니다. `ALLOWED_CHANNEL_IDS`는 선택이며 비어 있으면 모두 로그인할 수 있습니다 — 이 경우 Google Cloud 콘솔의 OAuth 동의 화면이 "테스트" 상태이고 테스트 사용자만 등록돼 있는지 확인하세요("프로덕션" 게시 시 누구나 로그인하므로 목록을 채우세요). 채널 ID는 `sqlite3 insights.db "select id,name,channel_id from users"`로 확인합니다. 설정 후 `/api/health`의 `access_configured`(= 관리자 설정 여부)를 확인하세요.
 
 ## 4. 전환 (다운타임: 수십 초~수 분)
 1. 레거시 중지: `sudo systemctl stop insight-pipeline.service`
@@ -78,7 +78,7 @@ journalctl -u insight-api -u insight-worker -u insight-chroma --since "10 min ag
 - [ ] RAG 질문 → 단계 표시 → 답변 스트리밍 → 참고 자료
 - [ ] 위키, 주식(📥 수집 1종목), 컨센서스, 신문, 요약 화면
 - [ ] Worker 로그에서 주식 수집 스케줄러 등록(평일 18:00)을 확인합니다 (systemd 타이머가 아니라 Worker 내부 APScheduler). 18:00 이후에 재시작하면 당일 수집이 자동으로 보정 등록됩니다.
-- [ ] 허용되지 않은 계정으로 로그인이 거부되는지, 관리자가 아닌 계정은 팩트시트를 수정할 수 없는지
+- [ ] 관리자가 아닌 계정은 팩트시트를 수정할 수 없는지 (`ALLOWED_CHANNEL_IDS`를 지정했다면 허용되지 않은 계정의 로그인 거부도)
 - [ ] `sudo systemctl stop insight-worker` 후 로그에 "대기열로 반환"이 남고 작업이 재기동 후 이어지는지 (TimeoutStopSec=150 > 유예 120초)
 
 ## 6. 롤백 (데이터 복구 불필요, 정합성 점검 필요)

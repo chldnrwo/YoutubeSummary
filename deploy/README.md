@@ -9,7 +9,7 @@
 | `systemd/insight-api.service` | FastAPI (uvicorn, 127.0.0.1:8000) |
 | `systemd/insight-worker.service` | 작업 큐 Worker + 평일 18:00 주식 수집 스케줄러 |
 | `nginx/insight-pipeline.conf` | 정적 프론트 서빙, `/api` 프록시, SSE 버퍼링 해제 |
-| `insight.env.example` | 서비스 공통 환경변수 (비밀값 없음). **`ALLOWED_CHANNEL_IDS`·`ADMIN_CHANNEL_IDS`는 전환 전에 직접 설정해야 함** |
+| `insight.env.example` | 서비스 공통 환경변수 (비밀값 없음). `ADMIN_CHANNEL_IDS`는 전환 전에 직접 설정(팩트시트 수정용), `ALLOWED_CHANNEL_IDS`는 선택(비면 모두 허용) |
 
 경로 가정: 저장소 `/home/ubuntu/YoutubeSummary`, 가상환경 `venv/`, 사용자 `ubuntu` (현행 deploy.yml과 동일).
 
