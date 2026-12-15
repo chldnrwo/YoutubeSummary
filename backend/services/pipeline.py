@@ -91,6 +91,33 @@ def ctx_conn(ctx: JobContext):
     return get_conn(ctx.db)
 
 
+# ---------------------------------------------------------------- 영상 메타데이터 (URL 분석)
+def fetch_video_meta(db: Path, user_id: int, video_id: str) -> dict:
+    """레거시 URL 분석과 동일: YouTube Data API(사용자 자격증명) → 실패 시 oEmbed로 채널명만. 오류는 무시."""
+    meta: dict = {"channel_title": None, "published_at": None}
+    try:
+        from backend.services import auth
+
+        yt = auth.youtube_for_user(db, user_id)()
+        resp = yt.videos().list(part="snippet", id=video_id).execute()
+        if resp.get("items"):
+            snippet = resp["items"][0]["snippet"]
+            meta = {"channel_title": snippet.get("channelTitle"), "published_at": snippet.get("publishedAt")}
+    except Exception as e:
+        print(f"[URL_ANALYSIS] YouTube API fetch failed: {e}")
+    if not meta["channel_title"]:
+        try:
+            import requests
+
+            r = requests.get(f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={video_id}&format=json",
+                             timeout=5)
+            if r.status_code == 200:
+                meta["channel_title"] = r.json().get('author_name')
+        except Exception:
+            pass
+    return meta
+
+
 # ---------------------------------------------------------------- analyze_video
 def handle_analyze_video(ctx: JobContext) -> dict:
     from backend.services import analysis
@@ -98,7 +125,8 @@ def handle_analyze_video(ctx: JobContext) -> dict:
 
     p = ctx.job["payload"]
     video_id, user_id = p["video_id"], ctx.job["user_id"]
-    video_url = f"https://www.youtube.com/watch?v={video_id}"
+    # URL 분석은 레거시와 같이 사용자가 입력한 URL을 저장, 구독 피드는 표준 URL
+    video_url = p.get("video_url") or f"https://www.youtube.com/watch?v={video_id}"
 
     if "transcript" not in ctx.steps:
         ctx.progress("자막 추출 중")
@@ -113,16 +141,24 @@ def handle_analyze_video(ctx: JobContext) -> dict:
                  "AI 분석 완료")
     llm = ctx.steps["llm"]
 
+    if p.get("fetch_meta") and "meta" not in ctx.steps:
+        ctx.save({"meta": fetch_video_meta(ctx.db, user_id, video_id)})
+    meta = ctx.steps.get("meta") or {}
+    published_at = meta.get("published_at") if p.get("fetch_meta") else p.get("published_at")
+    channel_title = meta.get("channel_title") if p.get("fetch_meta") else p.get("channel_title")
+
     if "saved" not in ctx.steps:
         with transaction(ctx.db) as conn:
             cur = conn.execute("""
                 INSERT INTO insights (video_id, video_url, title, transcript, analysis_result, user_id, published_at, category, channel_title, model_name)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (video_id, video_url, llm["title"], transcript, llm["analysis"], user_id, p.get("published_at"),
-                  llm["category"], p.get("channel_title"), llm["model"]))
+            """, (video_id, video_url, llm["title"], transcript, llm["analysis"], user_id, published_at,
+                  llm["category"], channel_title, llm["model"]))
             insight_id = cur.lastrowid
             conn.execute("INSERT INTO insights_fts(rowid, title, analysis_result, transcript) VALUES (?, ?, ?, ?)",
                          (insight_id, llm["title"], llm["analysis"], transcript))
+            if p.get("mark_read"):  # 레거시 URL 분석: 저장 직후 읽음 처리
+                conn.execute("INSERT OR IGNORE INTO read_insights (user_id, insight_id) VALUES (?, ?)", (user_id, insight_id))
             jobq.checkpoint_in(conn, ctx.job["id"], ctx.worker_id, {"saved": insight_id}, "저장 완료")
         ctx.steps["saved"] = insight_id
     insight_id = ctx.steps["saved"]
@@ -131,7 +167,7 @@ def handle_analyze_video(ctx: JobContext) -> dict:
     if "chroma" not in ctx.steps:
         try:
             _embed_and_upsert(insight_id, video_id, llm["title"], llm["analysis"], video_url,
-                              p.get("published_at"), user_id, llm["category"])
+                              published_at, user_id, llm["category"])
             ctx.save({"chroma": True}, "검색 색인 완료")
         except Exception as e:  # 레거시와 동일하게 분석 자체는 성공 처리, 색인은 별도 재시도 작업
             warnings.append(f"chroma: {e}")
@@ -266,7 +302,19 @@ def handle_scheduled_stock_fetch(ctx: JobContext, sleep: Callable[[float], None]
     return {"stocks": len(done)}
 
 
+# ---------------------------------------------------------------- 구독 피드
+def handle_refresh_feed(ctx: JobContext) -> dict:
+    from backend.services import auth, feed, youtube
+
+    user_id = ctx.job["user_id"]
+    ctx.progress("구독 채널 조회 중")
+    videos = youtube.fetch_feed(auth.youtube_for_user(ctx.db, user_id), days=feed.MAX_FETCH_DAYS)
+    feed.store(ctx.db, user_id, videos)
+    return {"videos": len(videos)}
+
+
 HANDLERS: dict[str, Callable[[JobContext], dict]] = {
+    "refresh_feed": handle_refresh_feed,
     "analyze_video": handle_analyze_video,
     "reanalyze": handle_reanalyze,
     "index_insight": handle_index_insight,

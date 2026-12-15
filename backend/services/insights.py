@@ -73,6 +73,41 @@ def list_insights(db: Path, user_id: int, limit: int | None = None, cursor: tupl
     return rows_to_dicts(get_conn(db).execute(sql, params))
 
 
+def list_page(db: Path, user_id: int, limit: int = 50, cursor: tuple[str, int] | None = None,
+              since: str | None = None, until: str | None = None, q: str | None = None,
+              category: str | None = None) -> tuple[list[dict], tuple[str, int] | None]:
+    """
+    사이드바·목록용 페이지: 최신순, 키셋 커서, 생성 시각 구간 [since, until), 읽음 여부 포함.
+    구간 경계는 bucket_counts의 since_today/since_week와 같은 값을 사용 (레거시 오늘/금주/과거 그룹).
+    """
+    sql = f"""SELECT {LIST_COLUMNS},
+                     EXISTS(SELECT 1 FROM read_insights r WHERE r.user_id = insights.user_id AND r.insight_id = insights.id) AS is_read
+              FROM insights WHERE user_id = ?"""
+    params: list = [user_id]
+    if since:
+        sql += " AND substr(created_at,1,19) >= ?"
+        params.append(since)
+    if until:
+        sql += " AND substr(created_at,1,19) < ?"
+        params.append(until)
+    if cursor:
+        sql += " AND (created_at < ? OR (created_at = ? AND id < ?))"
+        params += [cursor[0], cursor[0], cursor[1]]
+    if q:
+        sql += " AND title LIKE ?"
+        params.append(f"%{q}%")
+    if category:
+        sql += " AND category = ?"
+        params.append(category)
+    sql += " ORDER BY created_at DESC, id DESC LIMIT ?"
+    params.append(limit + 1)
+    rows = rows_to_dicts(get_conn(db).execute(sql, params))
+    for r in rows:
+        r["is_read"] = bool(r["is_read"])
+    nxt = (rows[limit - 1]["created_at"], rows[limit - 1]["id"]) if len(rows) > limit else None
+    return rows[:limit], nxt
+
+
 def bucket_counts(db: Path, user_id: int, now: datetime | None = None) -> dict:
     """사이드바 그룹(오늘/이번주/과거) 건수 — 레거시와 같은 UTC 기준·경계"""
     now = now or datetime.utcnow()

@@ -1,0 +1,64 @@
+"""내 신문, 요약 데이터, 팩트시트, 헬스체크"""
+from __future__ import annotations
+
+from datetime import date
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from backend.api.deps import current_user, get_app_settings
+from backend.core.config import Settings
+from backend.services import analysis, insights, newspapers
+from backend.services import jobs as jobq
+from backend.services.auth import SessionUser
+
+router = APIRouter(prefix="/api", tags=["misc"])
+
+
+@router.get("/health")
+def health(settings: Settings = Depends(get_app_settings)):
+    return {"ok": True, "env": settings.app_env, "llm_mode": settings.llm_mode}
+
+
+@router.get("/newspapers")
+def list_newspapers(user: SessionUser = Depends(current_user), settings: Settings = Depends(get_app_settings)):
+    return {"items": newspapers.list_newspapers(settings.db_path, user.user_id)}
+
+
+class NewspaperIn(BaseModel):
+    start: date
+    end: date
+
+
+@router.post("/newspapers")
+def publish(body: NewspaperIn, user: SessionUser = Depends(current_user), settings: Settings = Depends(get_app_settings)):
+    if body.start > body.end:
+        raise HTTPException(422, "시작일이 종료일보다 늦습니다.")
+    job_id, created = jobq.enqueue(settings.db_path, "generate_newspaper",
+                                   {"start": body.start.isoformat(), "end": body.end.isoformat()}, user_id=user.user_id,
+                                   dedupe_key=f"newspaper:{user.user_id}:{body.start}:{body.end}")
+    return {"job_id": job_id, "created": created}
+
+
+@router.get("/summary")
+def summary(days: int = 3, channels: list[str] | None = Query(None),
+            user: SessionUser = Depends(current_user), settings: Settings = Depends(get_app_settings)):
+    """레거시 '요약 데이터' 화면: 최근 N일(3/7/14/28) 저장분, 채널 필터, 내보내기 텍스트(full_text) 동일 포맷"""
+    if days not in (3, 7, 14, 28):
+        raise HTTPException(422, "days는 3, 7, 14, 28 중 하나입니다.")
+    return insights.summary_data(settings.db_path, user.user_id, days, channels)
+
+
+@router.get("/settings/factsheet")
+def get_factsheet(user: SessionUser = Depends(current_user)):
+    return {"content": analysis.load_factsheet()}
+
+
+class FactsheetIn(BaseModel):
+    content: str = Field(max_length=20000)
+
+
+@router.put("/settings/factsheet")
+def put_factsheet(body: FactsheetIn, user: SessionUser = Depends(current_user)):
+    """레거시와 동일: 전역 파일 1개(분석 프롬프트에 포함). 키 입력 UI는 제거(서버 설정만 사용 — ADR-009)."""
+    analysis.save_factsheet(body.content)
+    return {"ok": True}

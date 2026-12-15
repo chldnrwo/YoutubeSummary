@@ -22,7 +22,7 @@ from datetime import datetime
 
 from backend.core.config import Settings, get_settings
 from backend.core.db import close_thread_connections
-from backend.core.migrations import migrate
+from backend.core.bootstrap import bootstrap
 from backend.services import jobs as jobq
 from backend.services.pipeline import HANDLERS, JobContext, is_transient
 
@@ -30,19 +30,6 @@ log = logging.getLogger("worker")
 
 LEASE_S = 120.0
 POLL_IDLE_S = 1.0
-
-
-def bootstrap(settings: Settings) -> None:
-    """프로세스 공통 초기화: 스키마, mock/SDK 키, Chroma 진입점"""
-    from backend.core import chroma, llm_mock
-
-    migrate(settings.db_path)
-    if not llm_mock.install_if_configured():
-        import google.generativeai as genai
-        if settings.google_api_key:
-            genai.configure(api_key=settings.google_api_key)  # 구 SDK 전역 키 (ADR-008: 프로세스 단위 단일 키)
-    chroma.configure(settings)
-    chroma.install_client_redirect(settings)
 
 
 class Worker:

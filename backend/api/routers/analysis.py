@@ -1,0 +1,147 @@
+"""분석 제출, 작업 상태(조회·SSE), 구독 피드"""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+
+from backend.api.deps import current_user, get_app_settings, not_found
+from backend.api.routers.insights import _check_model
+from backend.core.config import Settings
+from backend.services import analysis, feed, insights
+from backend.services import jobs as jobq
+from backend.services.auth import SessionUser
+from backend.services.transcript_core import extract_video_id
+
+router = APIRouter(tags=["analysis"])
+
+
+@router.get("/api/analysis/models")
+def models(user: SessionUser = Depends(current_user), settings: Settings = Depends(get_app_settings)):
+    return {"options": analysis.available_options(bool(settings.qwen_api_key)), "default": analysis.DEFAULT_MODEL_OPTION}
+
+
+class AnalyzeIn(BaseModel):
+    url: str | None = None          # URL 분석 화면
+    video_id: str | None = None     # 구독 피드 카드
+    model: str = analysis.DEFAULT_MODEL_OPTION
+
+
+@router.post("/api/analysis")
+def submit(body: AnalyzeIn, user: SessionUser = Depends(current_user), settings: Settings = Depends(get_app_settings)):
+    """
+    즉시 job_id 반환(블로킹 없음). 같은 영상이 대기·실행 중이면 기존 작업을 반환합니다.
+    - url: 레거시 URL 분석과 동일 — 입력 URL 저장, 채널·게시일은 YouTube API/oEmbed로 조회, 저장 후 읽음 처리
+    - video_id: 레거시 구독 피드와 동일 — 표준 URL, 채널·게시일은 서버의 피드 캐시 값 사용(클라이언트 값 미신뢰)
+    """
+    _check_model(body.model, settings)
+    if body.url:
+        video_id = extract_video_id(body.url.strip())
+        if not video_id:
+            raise HTTPException(422, "올바른 YouTube URL 형식이 아닙니다.")
+        payload = {"video_id": video_id, "video_url": body.url.strip(), "fetch_meta": True, "mark_read": True,
+                   "model_option": body.model}
+    elif body.video_id:
+        video_id = body.video_id
+        cached = feed.get_cached(settings.db_path, user.user_id)
+        meta = next((v for v in (cached[0] if cached else []) if v.get("video_id") == video_id), None)
+        if meta is None:
+            raise HTTPException(422, "구독 피드에 없는 영상입니다. URL 분석을 이용해주세요.")
+        payload = {"video_id": video_id, "published_at": meta.get("published_at"),
+                   "channel_title": meta.get("channel_title"), "model_option": body.model}
+    else:
+        raise HTTPException(422, "url 또는 video_id가 필요합니다.")
+    job_id, created = jobq.enqueue(settings.db_path, "analyze_video", payload, user_id=user.user_id,
+                                   dedupe_key=f"analyze:{user.user_id}:{video_id}")
+    return {"job_id": job_id, "created": created, "video_id": video_id}
+
+
+# ---------------------------------------------------------------- 작업
+@router.get("/api/jobs")
+def list_jobs(active: bool = False, limit: int = Query(50, ge=1, le=200),
+              user: SessionUser = Depends(current_user), settings: Settings = Depends(get_app_settings)):
+    return {"items": jobq.list_jobs(settings.db_path, user.user_id, active_only=active, limit=limit)}
+
+
+@router.get("/api/jobs/stream")
+async def stream_jobs(request: Request, user: SessionUser = Depends(current_user),
+                      settings: Settings = Depends(get_app_settings)):
+    """SSE: 내 작업의 상태 변화(updated_at 기준)를 0.5초 간격으로 전달. 프로세스 간 공유(DB) 기반."""
+    async def gen():
+        since = time.time() - 1
+        last_ping = time.time()
+        yield "retry: 3000\n\n"
+        while not await request.is_disconnected():
+            rows = await run_in_threadpool(jobq.list_jobs, settings.db_path, user.user_id, False, 50, since)
+            for job in reversed(rows):
+                since = max(since, job["updated_at"] or since)
+                yield f"event: job\ndata: {json.dumps(job, ensure_ascii=False)}\n\n"
+            if time.time() - last_ping > 15:
+                last_ping = time.time()
+                yield ": ping\n\n"
+            await asyncio.sleep(0.5)
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@router.get("/api/jobs/{job_id}")
+def get_job(job_id: int, user: SessionUser = Depends(current_user), settings: Settings = Depends(get_app_settings)):
+    job = jobq.get_job(settings.db_path, user.user_id, job_id)
+    if job is None:
+        raise not_found("작업")
+    return job
+
+
+@router.post("/api/jobs/{job_id}/cancel")
+def cancel_job(job_id: int, user: SessionUser = Depends(current_user), settings: Settings = Depends(get_app_settings)):
+    if not jobq.cancel(settings.db_path, user.user_id, job_id):
+        raise HTTPException(409, "대기 중인 작업만 취소할 수 있습니다.")
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- 구독 피드
+@router.get("/api/feed")
+def get_feed(days: int = 7, user: SessionUser = Depends(current_user),
+             settings: Settings = Depends(get_app_settings)):
+    """캐시를 즉시 반환. 캐시가 없거나 오래되면 백그라운드 갱신 작업을 등록(중복 등록 없음). days: 3/7/14/30"""
+    if days not in (3, 7, 14, 30):
+        raise HTTPException(422, "days는 3, 7, 14, 30 중 하나입니다.")
+    db, uid = settings.db_path, user.user_id
+    cached = feed.get_cached(db, uid)
+    refresh_job = None
+    if cached is None or time.time() - cached[1] > feed.STALE_AFTER_S:
+        refresh_job, _ = jobq.enqueue(db, "refresh_feed", {}, user_id=uid, dedupe_key=f"feed:{uid}", max_attempts=2)
+    videos = feed.filter_videos(cached[0], days, insights.hidden_ids(db, uid)) if cached else []
+    done = feed.analyzed_video_ids(db, uid)
+    job_status = jobq.active_video_status(db, uid)
+    for v in videos:
+        v["status"] = "done" if v["video_id"] in done else job_status.get(v["video_id"])
+    return {"videos": videos, "fetched_at": cached[1] if cached else None, "refresh_job_id": refresh_job}
+
+
+@router.post("/api/feed/refresh")
+def refresh_feed(user: SessionUser = Depends(current_user), settings: Settings = Depends(get_app_settings)):
+    job_id, created = jobq.enqueue(settings.db_path, "refresh_feed", {}, user_id=user.user_id,
+                                   dedupe_key=f"feed:{user.user_id}", max_attempts=2)
+    return {"job_id": job_id, "created": created}
+
+
+class HideIn(BaseModel):
+    video_id: str
+
+
+@router.post("/api/feed/hidden")
+def hide(body: HideIn, user: SessionUser = Depends(current_user), settings: Settings = Depends(get_app_settings)):
+    insights.hide_video(settings.db_path, user.user_id, body.video_id)
+    return {"ok": True}
+
+
+@router.delete("/api/feed/hidden/{video_id}")
+def unhide(video_id: str, user: SessionUser = Depends(current_user), settings: Settings = Depends(get_app_settings)):
+    insights.unhide_video(settings.db_path, user.user_id, video_id)
+    return {"ok": True}

@@ -41,6 +41,7 @@ class Settings:
     public_origin: str = "http://localhost:5173"
     allowed_origins: tuple[str, ...] = field(default_factory=tuple)
     cookie_secure: bool = False
+    dev_login: bool = False   # 개발·E2E용 로그인 우회 (production에서는 강제로 False)
 
     @property
     def is_production(self) -> bool:
@@ -90,6 +91,7 @@ def build_settings(env: dict | None = None) -> Settings:
         public_origin=public_origin,
         allowed_origins=origins,
         cookie_secure=env.get("COOKIE_SECURE", "1" if prod else "0") == "1",
+        dev_login=(not prod) and env.get("DEV_LOGIN") == "1",
     )
     _guard(s)
     return s

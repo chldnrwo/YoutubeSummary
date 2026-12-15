@@ -18,8 +18,15 @@ sys.path.insert(0, str(REPO_ROOT))
 USER_TABLES_SQL = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != 'schema_migrations' ORDER BY name"
 
 
-def _fingerprint(db: Path) -> dict[str, tuple[int, str]]:
-    """테이블별 (행 수, 전체 행 해시) — 데이터 불변 검증용"""
+def _columns(db: Path) -> dict[str, list[str]]:
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    out = {name: [r[1] for r in conn.execute(f'PRAGMA table_info("{name}")')] for (name,) in conn.execute(USER_TABLES_SQL)}
+    conn.close()
+    return out
+
+
+def _fingerprint(db: Path, columns: dict[str, list[str]] | None = None) -> dict[str, tuple[int, str]]:
+    """테이블별 (행 수, 전체 행 해시) — 데이터 불변 검증용. columns 지정 시 해당 컬럼만(ADD COLUMN 허용)"""
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     out = {}
     for (name,) in conn.execute(USER_TABLES_SQL):
@@ -27,7 +34,8 @@ def _fingerprint(db: Path) -> dict[str, tuple[int, str]]:
             continue
         h = hashlib.sha256()
         n = 0
-        for row in conn.execute(f'SELECT * FROM "{name}" ORDER BY rowid'):
+        cols = ", ".join(f'"{c}"' for c in columns[name]) if columns and name in columns else "*"
+        for row in conn.execute(f'SELECT {cols} FROM "{name}" ORDER BY rowid'):
             h.update(repr(row).encode())
             n += 1
         out[name] = (n, h.hexdigest())
@@ -41,19 +49,22 @@ def test_empty_db_has_full_schema(empty_db, prod_copy_pristine):
     tables_e = {r[0] for r in conn_e.execute(USER_TABLES_SQL)} - {"sqlite_stat1"}
     tables_p = {r[0] for r in conn_p.execute(USER_TABLES_SQL)}
     assert tables_p <= tables_e
-    # 컬럼 구성 동일
+    # 기존 컬럼은 이름·순서 그대로, 추가는 뒤에 붙는 것만 허용 (ADD-only)
+    allowed_added = {"sessions": ["user_id", "last_seen_at"]}
     for t in tables_p:
         cols_e = [r[1] for r in conn_e.execute(f'PRAGMA table_info("{t}")')]
         cols_p = [r[1] for r in conn_p.execute(f'PRAGMA table_info("{t}")')]
-        assert cols_e == cols_p, t
+        assert cols_e[:len(cols_p)] == cols_p, t
+        assert cols_e[len(cols_p):] == allowed_added.get(t, []), t
 
 
 @pytest.mark.slow
 def test_migration_preserves_data_and_is_idempotent(prod_copy_pristine, prod_copy_migrated):
-    before, after = _fingerprint(prod_copy_pristine), _fingerprint(prod_copy_migrated)
+    before = _fingerprint(prod_copy_pristine)
+    after = _fingerprint(prod_copy_migrated, columns=_columns(prod_copy_pristine))  # 기존 컬럼 값 불변
     assert {t: after[t] for t in before} == before  # 기존 테이블 데이터 불변
     added = set(after) - set(before)
-    assert added <= {"jobs"} and all(after[t][0] == 0 for t in added)  # 추가는 빈 신규 테이블만 (ADD-only)
+    assert added <= {"jobs", "feed_cache"} and all(after[t][0] == 0 for t in added)  # 추가는 빈 신규 테이블만 (ADD-only)
     assert migrate(prod_copy_migrated) == []  # 재실행 시 적용 없음
     conn = sqlite3.connect(prod_copy_migrated)
     assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"

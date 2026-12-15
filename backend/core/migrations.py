@@ -98,6 +98,7 @@ def register(version: int, name: str, fn: Callable[[sqlite3.Connection], None]) 
 def migrate(db_path: Path | str, verbose: bool = False) -> list[int]:
     """미적용 마이그레이션을 순서대로 적용하고 적용된 버전 목록을 반환합니다."""
     # 다른 모듈이 정의한 마이그레이션 등록 (import 시 register 호출)
+    import backend.services.auth  # noqa: F401
     import backend.services.jobs  # noqa: F401
 
     conn = connect(db_path, row_factory=False)

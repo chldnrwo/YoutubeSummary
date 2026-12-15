@@ -20,21 +20,23 @@
 - [x] Step 1: DB 계층 (WAL, 인덱스, 1회성 스키마 마이그레이션, 위키 결정적 정렬) — 위키 10.5s→0.6s
 - [x] Step 2: 서비스 계층 분리 + Frozen 검사 도구 (ADR-008~010)
 - [x] Step 3: 영속 작업 큐 + Worker + Chroma 동시성 (ADR-011~013)
-- [ ] Step 4: FastAPI (인증, CSRF, 권한, 라우터)
+- [x] Step 4: FastAPI (인증, CSRF, 권한, 라우터, RAG SSE) (ADR-014~016, docs/migration/API.md)
 - [ ] Step 5: React + Vite 프론트엔드
 - [ ] Step 6: 동등성·품질·성능 검증
 - [ ] Step 7: 배포 준비 문서 (실행 금지)
 
 ## 현재 단계
-Step 4 시작 전
+Step 5 시작 전
 
-## 다음 작업 (Step 4: FastAPI)
-- `backend/api/main.py`: lifespan에서 bootstrap(마이그레이션, mock, chroma 리다이렉트). `def` 핸들러(스레드풀), gzip
-- 인증: OAuth+PKCE(`oauth_states`, `sessions` 재사용), `login_session_id` httpOnly 쿠키 30일, 토큰 갱신은 서버
-- CSRF: double-submit(`csrf_token` 쿠키 ↔ `X-CSRF-Token`) + Origin 허용 목록. 변경 메서드 전부
-- 권한: 모든 쿼리를 세션 user_id로 제한, 타 사용자 리소스는 404. 리소스별 교차 사용자 테스트
-- 라우터: auth, insights(커서), analysis→jobs enqueue(`analyze:{uid}:{vid}`), jobs(+SSE), feed(TTL 캐시, 숨김), rag(SSE), wiki, stocks, consensus, newspapers, factsheet
-- 삭제 API: `insights.delete_insight` → `delete_index` 작업 enqueue
+## 다음 작업 (Step 5: React + Vite + TanStack Query)
+- `frontend/`: Vite + React + TS (Node 18.16 → Vite 5 계열 사용), React Router, TanStack Query, react-markdown
+- API 클라이언트: `csrf_token` 쿠키 → `X-CSRF-Token` 헤더, 401이면 로그인 화면, `/?code&state`이면 `POST /api/auth/callback`
+- 개발 프록시: Vite `/api` → `http://127.0.0.1:8000` (같은 출처 → 쿠키 SameSite 문제 없음). `PUBLIC_ORIGIN=http://localhost:5173`
+- 화면 순서: 레이아웃·로그인 → 사이드바 목록·상세 → URL 분석·작업 진행 → 구독 피드 → RAG(SSE) → 요약 → 신문 → 위키 → 주식 → 컨센서스
+- 개발 실행: `DEV_LOGIN=1 uvicorn backend.api.main:app --port 8000`, `python -m backend.worker`, `npm --prefix frontend run dev`
+
+## API (Step 4)
+- 명세: docs/migration/API.md, 테스트: backend/tests/test_step4_api.py (CSRF, 401, 교차 사용자 404, OAuth mock, 레거시 세션 호환, Worker 연동, RAG SSE 동등성, 위키 동등성)
 
 ## 작업 큐·Worker (Step 3)
 - 실행: `python -m backend.worker [--concurrency 3] [--once] [--no-scheduler]`
@@ -55,9 +57,12 @@ Step 4 시작 전
 - 운영 Python 버전 미확인(3.12 이상이어야 retrieval.py가 동작)
 - 병행 운영 중 레거시 재분석·삭제는 FTS를 다시 어긋나게 함(ADR-013) → 런북에 명시
 - 로컬 Chroma 모드는 단일 프로세스 전용(ADR-011). 운영은 chroma 서버 유닛 필요
+- hidden_videos.video_id 전역 UNIQUE(레거시 스키마) — 다중 사용자 시 재구성 필요(ADR-016)
+- 새 세션 쿠키는 httpOnly → 병행 운영 중 레거시 UI는 별도 로그인(ADR-014)
 
 ## 커밋 로그
 - (Step 0) 6a9e7a3 docs: 마이그레이션 문서 및 성능·품질 기준선
 - (Step 1) d684edc perf(db): WAL·인덱스·1회성 스키마 마이그레이션
 - (Step 2) 61c3d6b refactor: 비UI 로직을 backend/services로 분리 (로직 무변경)
-- (Step 3) feat(worker): SQLite 영속 작업 큐·Worker·Chroma 단일 소유자
+- (Step 3) 5589ebf feat(worker): SQLite 영속 작업 큐·Worker·Chroma 단일 소유자
+- (Step 4) feat(api): FastAPI 인증·CSRF·권한·라우터·RAG 스트리밍
