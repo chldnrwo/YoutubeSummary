@@ -722,3 +722,22 @@ def test_consistency_tool_chroma_extra_and_missing(env):
     assert after["extra"] == [] and after["missing_insight_ids"] == [2, 3]
     Worker(env, 1).drain(timeout=30)  # index_insight 작업이 임베딩(mock)·upsert 수행
     assert cc.check_chroma(env.db_path, col)["consistent"]
+
+
+def test_legacy_hidden_video_functions_work_on_v8_schema(synth_db):
+    """v8(복합 UNIQUE) 이후에도 레거시 app.py의 숨김 함수가 그대로 동작 (롤백 안전성)"""
+    from backend.tools.legacy_loader import load_legacy
+
+    insights.hide_video(synth_db, 1, "vidX")
+    insights.hide_video(synth_db, 2, "vidX")
+    L = load_legacy(["init_database", "hide_video", "unhide_video", "get_hidden_video_ids"], db_path=synth_db)
+    L.init_database()
+    assert L.get_hidden_video_ids(1) == {"vidX"} and L.get_hidden_video_ids(2) == {"vidX"}
+    L.hide_video("vidX", 1)  # 중복은 오류 없이 무시
+    L.hide_video("vidY", 1)
+    L.hide_video("vidY", 2)
+    assert _q(synth_db, "SELECT COUNT(*) FROM hidden_videos WHERE video_id='vidY'")[0][0] == 2
+    L.unhide_video("vidX", 1)
+    assert L.get_hidden_video_ids(1) == {"vidY"} and L.get_hidden_video_ids(2) == {"vidX", "vidY"}
+    from backend.core.migrations import migrate
+    assert migrate(synth_db) == []  # 롤백 후 신규로 복귀해도 재적용 없음
