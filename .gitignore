@@ -27,3 +27,8 @@ __pycache__/
 
 # ChromaDB Vector DB
 chroma_db/
+
+# 마이그레이션 테스트 데이터·기준선 원본 출력 (운영 데이터 사본 포함)
+data/
+.venv/
+node_modules/
