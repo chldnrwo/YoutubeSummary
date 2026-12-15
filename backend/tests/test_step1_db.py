@@ -50,7 +50,10 @@ def test_empty_db_has_full_schema(empty_db, prod_copy_pristine):
 
 @pytest.mark.slow
 def test_migration_preserves_data_and_is_idempotent(prod_copy_pristine, prod_copy_migrated):
-    assert _fingerprint(prod_copy_pristine) == _fingerprint(prod_copy_migrated)
+    before, after = _fingerprint(prod_copy_pristine), _fingerprint(prod_copy_migrated)
+    assert {t: after[t] for t in before} == before  # 기존 테이블 데이터 불변
+    added = set(after) - set(before)
+    assert added <= {"jobs"} and all(after[t][0] == 0 for t in added)  # 추가는 빈 신규 테이블만 (ADD-only)
     assert migrate(prod_copy_migrated) == []  # 재실행 시 적용 없음
     conn = sqlite3.connect(prod_copy_migrated)
     assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"

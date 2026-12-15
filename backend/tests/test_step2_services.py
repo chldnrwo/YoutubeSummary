@@ -129,7 +129,7 @@ def test_delete_insight_removes_fts_entry(prod_copy_rw):
 
     db = prod_copy_rw
     target = insights.list_insights(db, 1, limit=1)[0]
-    conn = sqlite3.connect(db)
+    conn = sqlite3.connect(db, isolation_level=None)
     word = conn.execute("SELECT title FROM insights WHERE id = ?", (target["id"],)).fetchone()[0].split()[0]
     hits = lambda: {r[0] for r in conn.execute("SELECT rowid FROM insights_fts WHERE insights_fts MATCH ?", (f'"{word}"',))}
     assert target["id"] in hits()

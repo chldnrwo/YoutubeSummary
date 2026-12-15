@@ -58,10 +58,21 @@ def _m003_analyze(conn: sqlite3.Connection) -> None:
     conn.execute("ANALYZE")
 
 
+def _m005_fts_rebuild(conn: sqlite3.Connection) -> None:
+    """
+    FTS5 외부 콘텐츠 색인을 콘텐츠 테이블 기준으로 재구축 (ADR-013)
+    레거시는 재분석·삭제 시 FTS를 갱신하지 않아 색인이 어긋나 있음(운영 사본: 색인 3,722 / 행 3,736,
+    'integrity-check' rank=1 실패). 이후 신규 서비스의 행 단위 'delete'가 안전하려면 정합 상태가 전제되어야 함.
+    """
+    for t in ("insights_fts", "claims_fts", "entities_fts"):
+        conn.execute(f"INSERT INTO {t}({t}) VALUES('rebuild')")
+
+
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "baseline schema", _m001_baseline),
     (2, "read indexes", _m002_read_indexes),
     (3, "analyze", _m003_analyze),
+    (5, "fts rebuild", _m005_fts_rebuild),
 ]
 
 
@@ -86,6 +97,9 @@ def register(version: int, name: str, fn: Callable[[sqlite3.Connection], None]) 
 
 def migrate(db_path: Path | str, verbose: bool = False) -> list[int]:
     """미적용 마이그레이션을 순서대로 적용하고 적용된 버전 목록을 반환합니다."""
+    # 다른 모듈이 정의한 마이그레이션 등록 (import 시 register 호출)
+    import backend.services.jobs  # noqa: F401
+
     conn = connect(db_path, row_factory=False)
     try:
         # WAL은 DB 파일에 영구 기록됨 (레거시 앱과 호환)

@@ -53,3 +53,24 @@
 - `backend/core/llm_mock.install()`은 SDK 진입점(`google.genai.Client`, `google.generativeai.GenerativeModel/embed_content/configure`, 자막 API)만 교체합니다. Frozen 함수 본문은 그대로 실행됩니다.
 - 분석 경로 동일성 테스트: 신규 서비스와 레거시 원본이 mock SDK에 보내는 요청(모델, 시스템 프롬프트, 본문)과 반환값이 완전히 같은지 비교합니다.
 - `MOCK_LLM_LATENCY_MS`로 외부 지연을 모사합니다. 앱 자체 지연을 측정할 때는 0으로 둡니다.
+
+## ADR-011 Chroma 동시성: 운영은 서버 모드 단일 소유자, 개발은 단일 프로세스 공유 클라이언트
+- **맥락**: API와 Worker 두 프로세스가 같은 `chroma_db/`를 각각 PersistentClient로 열면, 프로세스별 메모리 HNSW 캐시와 SQLite 메타데이터가 어긋나 쓰기가 유실되거나 손상될 수 있습니다.
+- **결정**: `CHROMA_HOST`를 지정하면 `chroma run --path <dir>`(127.0.0.1 바인딩) 하나가 디렉터리를 소유하고, 모든 프로세스는 HttpClient로 접근합니다. 기존 디렉터리 형식을 그대로 읽습니다(운영 사본 3,758건 로드, 동일 쿼리의 top-20 id가 PersistentClient 결과와 일치, 34ms). 접근은 `backend/core/chroma.py` 한 곳으로 모읍니다. Frozen인 `retrieval.search_vector`가 내부에서 만드는 PersistentClient는 `install_client_redirect()`가 경로 일치 시 공유 클라이언트로 돌려줍니다(본문 무변경).
+- **로컬 모드**(`CHROMA_HOST` 없음): 프로세스당 클라이언트 1개와 파일 락으로 쓰기를 직렬화합니다. **단일 프로세스(개발·테스트) 전용**이며, 다중 프로세스 운영에서는 서버 모드가 필수입니다(Step 7 systemd에 chroma 유닛 추가).
+- 쓰기는 모두 upsert(결정적 id `insight_{id}_{video_id}`)입니다. 레거시 `add`는 재시도 시 중복 예외가 납니다.
+- **검증**: 실제 `chroma run` 서버에 두 프로세스가 동시에 40건씩, 재시도 모사를 포함해 2회 upsert → 80건, 최신 문서 반영(test_chroma_server_mode_concurrent_writers_from_two_processes).
+
+## ADR-012 영속 작업 큐: 정확히 1회 저장과 LLM 재호출 방지
+- **jobs 테이블**(마이그레이션 v4, `backend/services/jobs.py`): `dedupe_key` 부분 UNIQUE(queued/running) → 같은 영상을 다시 제출하면 기존 job을 반환합니다. `once=True`(스케줄)는 완료된 키도 재사용하지 않습니다.
+- **claim**: `UPDATE … WHERE id=(SELECT … LIMIT 1) RETURNING` 단일 문장으로 원자적으로 가져옵니다(6스레드가 30건을 경쟁해도 중복 0). 리스가 만료된 running만 재획득할 수 있습니다.
+- **펜싱**: 체크포인트, complete, fail은 모두 `locked_by=나 AND status='running'` 조건입니다. 리스를 잃은 워커의 늦은 쓰기는 무시하고 `LeaseLost`로 중단합니다.
+- **단계 체크포인트**(steps_json): transcript → llm → saved → chroma → wiki. `saved` 단계는 insights INSERT, FTS INSERT, 체크포인트 기록을 **한 트랜잭션**으로 처리해, 크래시가 어느 시점에 나도 중복 저장이 생기지 않습니다. 재시도 시 완료된 단계는 건너뛰므로 Gemini와 자막을 다시 호출하지 않습니다(테스트로 검증: 저장 직전 크래시 → attempts=2, generate_content 1회, 자막 1회, 행 1개).
+- **재시도 분류**: 429/5xx/timeout/connection/rate limit/DB 잠금만 재시도하며, 지수 백오프(5s·10s…)를 적용합니다. ValueError, 자막 없음, 권한 오류는 즉시 error로 처리합니다.
+- **Chroma 실패**: 레거시와 같이 분석은 성공으로 처리하고, `index_insight` 작업(dedupe)으로 따로 재시도합니다. 위키 실패는 레거시와 같이 wiki_extracted=-1로 남깁니다.
+- **동시성**: 기본 3 슬롯(레거시 ThreadPoolExecutor와 동일)이며, 하트비트 주기는 리스의 1/3입니다. 주식 자동 수집은 Worker 스케줄러가 평일 18:00에 `stocks:<날짜>` 키로 하루 1회만 등록합니다. API를 여러 개 띄워도 중복 수집이 없습니다.
+
+## ADR-013 FTS 외부 콘텐츠 색인 재구축 (마이그레이션 v5)
+- **맥락**: 레거시는 재분석과 삭제 때 FTS를 갱신하지 않아 색인이 콘텐츠와 어긋나 있습니다. 운영 사본에서 `integrity-check rank=1`이 실패하고, 색인 3,722건 대비 행 3,736건입니다. 이 상태에서 행 단위 'delete'를 실행하면 색인이 더 손상될 수 있습니다.
+- **결정**: 마이그레이션 v5에서 insights_fts, claims_fts, entities_fts를 'rebuild'합니다(운영 사본 기준 약 10초, 1회). 콘텐츠 테이블은 건드리지 않습니다. 이후 신규 서비스는 삭제·재분석 시 FTS를 같은 트랜잭션에서 갱신합니다.
+- **결과/리스크**: 전환 기간에 레거시 UI로 재분석하거나 삭제하면 다시 어긋납니다. 운영 전환 런북(Step 7)에서 전환 직전 마이그레이션을 실행하고, 병행 운영 중에는 레거시의 재분석·삭제 사용을 피하도록 안내합니다.
