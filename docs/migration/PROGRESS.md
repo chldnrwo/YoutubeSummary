@@ -18,7 +18,7 @@
 ## 단계 체크리스트
 - [x] Step 0: 문서 뼈대, 레거시 로더, 앱 자체 지연 기준선, live 품질 기준선
 - [x] Step 1: DB 계층 (WAL, 인덱스, 1회성 스키마 마이그레이션, 위키 결정적 정렬) — 위키 10.5s→0.6s
-- [ ] Step 2: 서비스 계층 분리 + Frozen 검사 도구
+- [x] Step 2: 서비스 계층 분리 + Frozen 검사 도구 (ADR-008~010)
 - [ ] Step 3: 영속 작업 큐 + Worker + Chroma 동시성
 - [ ] Step 4: FastAPI (인증, CSRF, 권한, 라우터)
 - [ ] Step 5: React + Vite 프론트엔드
@@ -26,12 +26,18 @@
 - [ ] Step 7: 배포 준비 문서 (실행 금지)
 
 ## 현재 단계
-Step 2 시작 전
+Step 3 시작 전
 
 ## 다음 작업
-- `backend/services/*`로 app.py의 비UI 로직 이동 (Frozen은 바이트 동일)
-- `backend/tools/check_frozen.py` 작성 (main 브랜치 원본과 비교)
-- app.py가 services를 import하도록 정리하고, 레거시 AppTest 스모크로 회귀 확인
+- `backend/services/jobs.py`: jobs 테이블(dedupe_key 부분 UNIQUE, lease, attempts, steps 체크포인트) 마이그레이션 v4
+- `backend/core/chroma.py`: Chroma 접근 단일화 (서버 모드 HttpClient 우선, 아니면 filelock + PersistentClient), upsert/delete
+- `backend/services/pipeline.py`: analyze_video 단계(transcript→llm→insert+fts→chroma→wiki), reanalyze, delete_index, newspaper, stocks
+- `backend/worker.py`: 폴링, 동시 3개, 재시도 분류, 리스 만료 복구, 스케줄러(평일 18:00)
+
+## 서비스 구조 (Step 2)
+- `*_core.py`: 원본 바이트 동일(gen_verbatim 생성, 직접 수정 금지) — analysis_core, transcript_core, market_fetch_core, youtube_core
+- 신규(사용자 범위 제한): insights, rag_store, newspapers, stocks, youtube, display, analysis(모델 옵션 매핑)
+- 원본 재생성·검증: `python -m backend.tools.gen_verbatim`, `python -m backend.tools.check_frozen`
 
 ## 테스트 실행
 - `PYTHONUTF8=1 .venv/Scripts/python.exe -m pytest` (backend/tests만 수집. tests/는 live 실험 스크립트라 제외)
@@ -43,4 +49,5 @@ Step 2 시작 전
 
 ## 커밋 로그
 - (Step 0) 6a9e7a3 docs: 마이그레이션 문서 및 성능·품질 기준선
-- (Step 1) perf(db): WAL·인덱스·1회성 스키마 마이그레이션
+- (Step 1) d684edc perf(db): WAL·인덱스·1회성 스키마 마이그레이션
+- (Step 2) refactor: 비UI 로직을 backend/services로 분리 (로직 무변경)

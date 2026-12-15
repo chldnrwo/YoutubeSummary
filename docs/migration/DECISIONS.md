@@ -36,3 +36,20 @@
 - **맥락**: insights 행은 자막(평균 수만 자) 때문에 overflow 페이지를 가집니다. `transcript` 뒤에 있는 컬럼(created_at, user_id, published_at 등)을 읽을 때마다 overflow 체인을 따라가야 해서 비용이 큽니다.
 - **결정**: 목록용 커버링 인덱스(`idx_insights_meta`)와 조인용 좁은 인덱스(`idx_insights_id_pub (id, published_at)`)를 만들고, `ANALYZE` 통계를 생성합니다. 넓은 커버링 인덱스는 SQLite 플래너가 rowid 조회보다 선호하지 않아 효과가 없었습니다.
 - **결과**: 쿼리 코드를 바꾸지 않고 레거시 위키 전환이 10.5초에서 0.6초로 줄었습니다.
+
+## ADR-008 레거시 app.py는 수정하지 않음, 원본 로직은 생성기로 복제
+- **맥락**: 계획 초안에는 "app.py가 services를 import"가 있었습니다. 그런데 운영 systemd에 `APP_ENV`가 없어 services의 설정 기본값(테스트 경로)이 적용되면, 자막 캐시 DB 경로 등이 바뀌어 레거시 동작이 달라질 위험이 있었습니다.
+- **결정**: `app.py`는 롤백 경로로 원본 그대로 둡니다(Frozen 정의는 check_frozen 4번 항목으로 감시). 비UI 원본 정의는 `backend/tools/gen_verbatim.py`가 `git show main:app.py`에서 추출해 `backend/services/*_core.py`로 **바이트 동일하게** 생성합니다. 원본이 참조하는 전역(DB_PATH, CONFIG_PATH)은 생성 파일 헤더에서 설정값으로 바인딩합니다.
+- **결과**: 전환 기간에는 코드가 중복되지만, Step 7 전환 후 app.py를 제거하면 해소됩니다. 동일성은 `python -m backend.tools.check_frozen`(48개 항목)과 pytest가 보장합니다.
+
+## ADR-009 레거시 데이터 정합성 결함 수정 (분석·검색 로직은 무변경)
+신규 서비스에서 다음 결함을 수정했습니다. 레거시 app.py는 그대로입니다.
+1. **신규 사용자 로그인 실패**: 레거시 `upsert_user`는 모든 신규 사용자에게 user_id NULL 데이터를 귀속시킵니다. 스케줄러가 만든 중복 NULL 종목(운영 사본 11건)과 UNIQUE 충돌이 나서 IntegrityError가 발생하고, 결과적으로 로그인이 불가능했습니다. → 최초 사용자일 때만 귀속하고, 종목은 `UPDATE OR IGNORE`로 처리합니다.
+2. **주식 자동 수집 오저장**: 레거시 `scheduled_fetch_all`은 `get_or_create_stock(symbol, name)`을 user_id 없이 호출해, NULL 사용자 종목을 새로 만들고 거기에 저장했습니다. 그래서 사용자 종목에는 자동 수집이 반영되지 않았습니다. → 각 종목 id에 직접 저장합니다(`stocks.scheduled_targets`).
+3. **삭제 시 검색 색인 잔존**: 레거시 삭제는 insights·read_insights만 지워 FTS와 Chroma에 항목이 남았고, RAG가 삭제된 문서를 찾을 수 있었습니다. → FTS 'delete' 명령을 같은 트랜잭션에서 실행하고, Chroma 문서는 작업 큐로 삭제합니다.
+4. **재분석 시 검색 색인 미갱신**: 레거시 재분석은 insights 행만 갱신했습니다. → 재분석 작업에서 FTS와 Chroma를 갱신합니다(Step 3). 위키 재추출은 레거시와 같이 하지 않습니다.
+
+## ADR-010 외부 API mock (LLM_MODE=mock)
+- `backend/core/llm_mock.install()`은 SDK 진입점(`google.genai.Client`, `google.generativeai.GenerativeModel/embed_content/configure`, 자막 API)만 교체합니다. Frozen 함수 본문은 그대로 실행됩니다.
+- 분석 경로 동일성 테스트: 신규 서비스와 레거시 원본이 mock SDK에 보내는 요청(모델, 시스템 프롬프트, 본문)과 반환값이 완전히 같은지 비교합니다.
+- `MOCK_LLM_LATENCY_MS`로 외부 지연을 모사합니다. 앱 자체 지연을 측정할 때는 0으로 둡니다.
