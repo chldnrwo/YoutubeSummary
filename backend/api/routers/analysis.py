@@ -113,15 +113,22 @@ def get_feed(days: int = 7, user: SessionUser = Depends(current_user),
         raise HTTPException(422, "days는 3, 7, 14, 30 중 하나입니다.")
     db, uid = settings.db_path, user.user_id
     cached = feed.get_cached(db, uid)
-    refresh_job = None
+    refresh_job, refresh_error = None, None
     if cached is None or time.time() - cached[1] > feed.STALE_AFTER_S:
-        refresh_job, _ = jobq.enqueue(db, "refresh_feed", {}, user_id=uid, dedupe_key=f"feed:{uid}", max_attempts=2)
+        # 직전 갱신이 실패했다면(할당량 소진·로그인 만료 등) 자동 재등록하지 않음 → 폴링과 맞물린 무한 재시도 방지.
+        # 사용자가 🔄 새로고침(POST /api/feed/refresh)을 누르면 다시 시도.
+        last = jobq.latest_job(db, uid, "refresh_feed")
+        if last and last["status"] == "error" and time.time() - (last["updated_at"] or 0) < feed.STALE_AFTER_S:
+            refresh_error = last["error"] or "구독 피드를 불러오지 못했습니다."
+        else:
+            refresh_job, _ = jobq.enqueue(db, "refresh_feed", {}, user_id=uid, dedupe_key=f"feed:{uid}", max_attempts=2)
     videos = feed.filter_videos(cached[0], days, insights.hidden_ids(db, uid)) if cached else []
     done = feed.analyzed_video_ids(db, uid)
     job_status = jobq.active_video_status(db, uid)
     for v in videos:
         v["status"] = "done" if v["video_id"] in done else job_status.get(v["video_id"])
-    return {"videos": videos, "fetched_at": cached[1] if cached else None, "refresh_job_id": refresh_job}
+    return {"videos": videos, "fetched_at": cached[1] if cached else None, "refresh_job_id": refresh_job,
+            "refresh_error": refresh_error}
 
 
 @router.post("/api/feed/refresh")

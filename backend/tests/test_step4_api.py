@@ -345,6 +345,25 @@ def test_feed_cache_refresh_and_feed_analysis(app_env, monkeypatch):
 
 
 # ---------------------------------------------------------------- RAG 스트리밍
+def test_failed_feed_refresh_is_not_auto_requeued(app_env, monkeypatch):
+    """갱신 실패(로그인 만료·할당량) 후 GET /api/feed 폴링이 작업을 무한 재등록하지 않음. 수동 새로고침은 허용"""
+    def no_creds(db, uid):
+        raise RuntimeError("로그인 세션이 없습니다. 다시 로그인해주세요.")
+
+    monkeypatch.setattr(auth, "youtube_for_user", no_creds)
+    api = Api(app_env.client).login()
+    first = api.get("/api/feed").json()["refresh_job_id"]
+    assert first
+    Worker(app_env.settings, 1).drain(timeout=30)
+    for _ in range(3):
+        r = api.get("/api/feed").json()
+        assert r["refresh_job_id"] is None and "로그인" in r["refresh_error"]
+    n = sqlite3.connect(app_env.db).execute("SELECT COUNT(*) FROM jobs WHERE type='refresh_feed'").fetchone()[0]
+    assert n == 1
+    manual = api.post("/api/feed/refresh").json()
+    assert manual["created"] and manual["job_id"] != first
+
+
 def _sse(text: str) -> list[dict]:
     out = []
     for block in text.split("\n\n"):

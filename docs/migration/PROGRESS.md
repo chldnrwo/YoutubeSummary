@@ -21,19 +21,28 @@
 - [x] Step 2: 서비스 계층 분리 + Frozen 검사 도구 (ADR-008~010)
 - [x] Step 3: 영속 작업 큐 + Worker + Chroma 동시성 (ADR-011~013)
 - [x] Step 4: FastAPI (인증, CSRF, 권한, 라우터, RAG SSE) (ADR-014~016, docs/migration/API.md)
-- [ ] Step 5: React + Vite 프론트엔드
+- [x] Step 5: React + Vite + TanStack Query 프론트엔드 (ADR-017~018)
 - [ ] Step 6: 동등성·품질·성능 검증
 - [ ] Step 7: 배포 준비 문서 (실행 금지)
 
 ## 현재 단계
-Step 5 시작 전
+Step 6 시작 전 (Step 5 커밋 완료)
 
-## 다음 작업 (Step 5: React + Vite + TanStack Query)
-- `frontend/`: Vite + React + TS (Node 18.16 → Vite 5 계열 사용), React Router, TanStack Query, react-markdown
-- API 클라이언트: `csrf_token` 쿠키 → `X-CSRF-Token` 헤더, 401이면 로그인 화면, `/?code&state`이면 `POST /api/auth/callback`
-- 개발 프록시: Vite `/api` → `http://127.0.0.1:8000` (같은 출처 → 쿠키 SameSite 문제 없음). `PUBLIC_ORIGIN=http://localhost:5173`
-- 화면 순서: 레이아웃·로그인 → 사이드바 목록·상세 → URL 분석·작업 진행 → 구독 피드 → RAG(SSE) → 요약 → 신문 → 위키 → 주식 → 컨센서스
-- 개발 실행: `DEV_LOGIN=1 uvicorn backend.api.main:app --port 8000`, `python -m backend.worker`, `npm --prefix frontend run dev`
+## 다음 작업 (Step 6: 동등성·품질·성능 검증)
+- 기능 동등성: 메뉴 8개 체크리스트를 브라우저로 확인 (Step 5 스모크에서 URL 분석·상세·피드 오류 처리·RAG 스트리밍·위키·주식·컨센서스·요약은 mock으로 확인됨). 남은 것: 재분석, 신문 발행, 주식 수집(네이버 실호출 최소), 위키 병합, 삭제·읽음 처리
+- 데이터 호환: 신규 시스템이 쓴 DB를 레거시 Streamlit으로 열어 확인 (반대 방향도)
+- 분석 품질: `quality_baseline --label after --impl new` (live 상한: 분석 9회, RAG 15개)
+- 성능: mock 모드 앱 자체 지연(API p50/p95, 메뉴 전환, 첫 화면) vs 외부 지연 분리 → BENCHMARK.md
+- 위키 all_claims(383ms) 최적화 검토
+
+## 프론트엔드 (Step 5)
+- 구조: `frontend/src/{api(client·hooks·types), lib(jobs·format), components, pages, styles}`
+- 실행(개발): Chroma 서버 → API → Worker → Vite. API·Worker가 함께 Chroma를 쓰므로 로컬에서도 서버 모드 필요(ADR-011)
+  - `chroma run --path <사본>/chroma_db --host 127.0.0.1 --port 8001`
+  - `PYTHONUTF8=1 DEV_LOGIN=1 CHROMA_HOST=127.0.0.1 INSIGHT_DB_PATH=<사본>/insights.db CHROMA_PATH=<사본>/chroma_db uvicorn backend.api.main:app --port 8000`
+  - 같은 환경변수로 `python -m backend.worker --no-scheduler`, 그리고 `npm --prefix frontend run dev` → http://localhost:5173 (🧪 개발용 로그인)
+- 검사: `npm --prefix frontend run typecheck`, `npm --prefix frontend test`(vitest 10), `npm --prefix frontend run build`
+- 번들(gzip): 첫 화면 react 65KB + app 9KB + css 3KB. 화면별 1~4KB 지연 로드(메뉴 hover·유휴 시 미리 로드), 마크다운 51KB는 본문 표시 시 로드
 
 ## API (Step 4)
 - 명세: docs/migration/API.md, 테스트: backend/tests/test_step4_api.py (CSRF, 401, 교차 사용자 404, OAuth mock, 레거시 세션 호환, Worker 연동, RAG SSE 동등성, 위키 동등성)
@@ -52,6 +61,7 @@ Step 5 시작 전
 - `PYTHONUTF8=1 .venv/Scripts/python.exe -m pytest` (backend/tests만 수집. tests/는 live 실험 스크립트라 제외)
 
 ## 미해결 이슈 / 메모
+- 피드 썸네일 등 외부 이미지는 i.ytimg.com 직접 로드(preconnect). Nginx CSP 작성 시 허용 필요
 - wiki.get_all_claims 383ms(53k 주장 집계) → 신규 API에서 날짜 인덱스 우선 쿼리로 최적화
 - requirements.txt 버전이 고정되어 있지 않음(chromadb 등) → Step 7에서 lock 파일 검토
 - 운영 Python 버전 미확인(3.12 이상이어야 retrieval.py가 동작)
@@ -65,4 +75,5 @@ Step 5 시작 전
 - (Step 1) d684edc perf(db): WAL·인덱스·1회성 스키마 마이그레이션
 - (Step 2) 61c3d6b refactor: 비UI 로직을 backend/services로 분리 (로직 무변경)
 - (Step 3) 5589ebf feat(worker): SQLite 영속 작업 큐·Worker·Chroma 단일 소유자
-- (Step 4) feat(api): FastAPI 인증·CSRF·권한·라우터·RAG 스트리밍
+- (Step 4) e738fea feat(api): FastAPI 인증·CSRF·권한·라우터·RAG 스트리밍
+- (Step 5) feat(web): React+Vite+TanStack Query 프론트엔드

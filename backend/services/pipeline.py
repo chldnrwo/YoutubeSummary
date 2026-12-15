@@ -12,6 +12,7 @@ analyze_video 단계와 멱등성 (ADR-012):
 from __future__ import annotations
 
 import re
+import threading
 import time
 from datetime import date
 from pathlib import Path
@@ -275,16 +276,24 @@ def handle_generate_newspaper(ctx: JobContext) -> dict:
 
 
 # ---------------------------------------------------------------- 주식
+_naver_lock = threading.Lock()
+
+
 def handle_fetch_stock(ctx: JobContext) -> dict:
+    """네이버 요청은 Worker 프로세스 안에서 직렬화하고 1초 간격 유지 (레거시 전체 수집과 같은 속도)"""
     from backend.services import stocks
 
     p = ctx.job["payload"]
-    if p.get("kind") == "consensus":
-        return stocks.fetch_and_store_consensus(ctx.db, p["stock_id"], p["symbol"])
-    return stocks.fetch_and_store_daily(ctx.db, p["stock_id"], p["symbol"], pages=p.get("pages", 25))
+    with _naver_lock:
+        try:
+            if p.get("kind") == "consensus":
+                return stocks.fetch_and_store_consensus(ctx.db, p["stock_id"], p["symbol"])
+            return stocks.fetch_and_store_daily(ctx.db, p["stock_id"], p["symbol"], pages=p.get("pages", 25))
+        finally:
+            time.sleep(1)
 
 
-def handle_scheduled_stock_fetch(ctx: JobContext, sleep: Callable[[float], None] = time.sleep) -> dict:
+def handle_scheduled_stock_fetch(ctx: JobContext) -> dict:
     """평일 18:00: 등록 종목 최근 1페이지 수집 (레거시와 동일 간격 1초, 각 종목 id에 저장 — ADR-009)"""
     from backend.services import stocks
 
@@ -298,7 +307,7 @@ def handle_scheduled_stock_fetch(ctx: JobContext, sleep: Callable[[float], None]
         except Exception as e:
             done[key] = f"error: {e}"
         ctx.save({"done": done}, f"{len(done)}개 종목 처리")
-        sleep(1)
+        time.sleep(1)
     return {"stocks": len(done)}
 
 

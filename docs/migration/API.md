@@ -38,7 +38,7 @@
 | GET | `/api/jobs/{id}` | `{status: queued\|running\|done\|error\|cancelled, progress, result, error, attempts…}` |
 | GET | `/api/jobs/stream` | SSE `event: job`. 내 작업의 상태 변화를 0.5초 간격으로 보내고, 15초마다 ping |
 | POST | `/api/jobs/{id}/cancel` | 대기 중인 작업만 취소 가능, 아니면 409 |
-| GET | `/api/feed?days=3\|7\|14\|30` | 캐시를 즉시 반환 `{videos[+status], fetched_at, refresh_job_id}`. 캐시가 없거나 30분이 지났으면 갱신 작업을 자동 등록합니다. |
+| GET | `/api/feed?days=3\|7\|14\|30` | 캐시를 즉시 반환 `{videos[+status], fetched_at, refresh_job_id, refresh_error}`. 캐시가 없거나 30분이 지났으면 갱신 작업을 자동 등록합니다. 단, 직전 갱신이 30분 안에 실패했다면 등록하지 않고 `refresh_error`를 돌려줍니다(ADR-018). |
 | POST | `/api/feed/refresh` | 갱신 작업 |
 | POST/DELETE | `/api/feed/hidden`, `/api/feed/hidden/{video_id}` | 숨김/해제 |
 

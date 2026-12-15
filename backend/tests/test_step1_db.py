@@ -177,3 +177,42 @@ def test_guard_blocks_production_paths_outside_production():
     s = build_settings({"APP_ENV": "production"})
     assert s.db_path == PROD_DB_PATH and s.llm_mode == "live"
     assert build_settings({"APP_ENV": "dev"}).llm_mode == "mock"
+
+
+def test_concurrent_migrate_waits_and_applies_once(tmp_path, monkeypatch):
+    """API·Worker 동시 기동: 한쪽이 긴 마이그레이션 중이어도 다른 쪽은 실패하지 않고, 각 버전은 1회만 적용"""
+    import threading
+
+    import backend.core.migrations as mig
+
+    calls = []
+    slow_version = 999
+
+    def slow(conn):
+        calls.append(threading.get_ident())
+        time.sleep(6.5)  # 기본 busy_timeout(5s)보다 김
+
+    monkeypatch.setattr(mig, "MIGRATIONS", list(mig.MIGRATIONS))
+    mig.register(slow_version, "slow_test", slow)
+    db = tmp_path / "race.db"
+    migrate(db)  # 기본 스키마 생성 후 slow 버전 제거 → 두 프로세스가 slow만 경쟁하게
+    with sqlite3.connect(db) as c:
+        c.execute("DELETE FROM schema_migrations WHERE version = ?", (slow_version,))
+    calls.clear()
+
+    errors, results = [], []
+
+    def run():
+        try:
+            results.append(migrate(db))
+        except Exception as e:  # pragma: no cover - 실패 시 원인 표시
+            errors.append(e)
+
+    ts = [threading.Thread(target=run) for _ in range(2)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert not errors, errors
+    assert len(calls) == 1
+    assert sorted(results, key=len) == [[], [slow_version]]

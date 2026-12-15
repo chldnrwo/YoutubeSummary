@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import os
 import sqlite3
 import sys
 import time
@@ -103,6 +104,9 @@ def migrate(db_path: Path | str, verbose: bool = False) -> list[int]:
 
     conn = connect(db_path, row_factory=False)
     try:
+        # API·Worker가 동시에 기동하면 한쪽이 마이그레이션(FTS 재구축 등, 수십 초)을 하는 동안
+        # 다른 쪽은 기다려야 함 → 마이그레이션 연결만 대기 한도를 길게 (기본 10분)
+        conn.execute(f"PRAGMA busy_timeout = {int(os.environ.get('MIGRATE_LOCK_TIMEOUT_MS', '600000'))}")
         # WAL은 DB 파일에 영구 기록됨 (레거시 앱과 호환)
         conn.execute("PRAGMA journal_mode = WAL")
         done = applied_versions(conn)
@@ -112,6 +116,10 @@ def migrate(db_path: Path | str, verbose: bool = False) -> list[int]:
                 continue
             t0 = time.perf_counter()
             conn.execute("BEGIN IMMEDIATE")
+            # 쓰기 락을 얻은 뒤 다시 확인: 대기 중 다른 프로세스가 이미 적용했을 수 있음
+            if conn.execute("SELECT 1 FROM schema_migrations WHERE version = ?", (version,)).fetchone():
+                conn.rollback()
+                continue
             try:
                 fn(conn)
                 conn.execute("INSERT INTO schema_migrations(version, name) VALUES (?, ?)", (version, name))

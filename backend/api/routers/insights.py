@@ -43,10 +43,14 @@ def counts(user: SessionUser = Depends(current_user), settings: Settings = Depen
 
 
 @router.get("/{insight_id}")
-def detail(insight_id: int, user: SessionUser = Depends(current_user), settings: Settings = Depends(get_app_settings)):
-    d = insights.get_insight(settings.db_path, user.user_id, insight_id)
+def detail(insight_id: int, transcript_preview: bool = False, user: SessionUser = Depends(current_user),
+           settings: Settings = Depends(get_app_settings)):
+    d = insights.get_insight(settings.db_path, user.user_id, insight_id, include_transcript=transcript_preview)
     if d is None:
         raise not_found("분석")
+    if transcript_preview:  # 레거시 URL 분석의 '추출된 자막 보기'(앞 3000자)
+        t = d.pop("transcript", None) or ""
+        d["transcript_preview"] = t[:3000] + ("..." if len(t) > 3000 else "")
     d["thumbnail_url"] = f"https://img.youtube.com/vi/{d['video_id']}/hqdefault.jpg"
     return d
 

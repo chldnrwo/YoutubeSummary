@@ -198,6 +198,14 @@ def list_jobs(db: Path, user_id: int, active_only: bool = False, limit: int = 50
     return [_job_dict(r) for r in get_conn(db).execute(sql, params)]
 
 
+def latest_job(db: Path, user_id: int, job_type: str) -> dict | None:
+    """사용자의 해당 유형 최신 작업 1건 (자동 재등록 여부 판단용)"""
+    row = get_conn(db).execute(
+        f"SELECT {PUBLIC_COLS} FROM jobs WHERE user_id=? AND type=? ORDER BY id DESC LIMIT 1", (user_id, job_type)
+    ).fetchone()
+    return _job_dict(row) if row else None
+
+
 def active_video_status(db: Path, user_id: int) -> dict[str, str]:
     """구독 피드 카드 상태용: video_id → queued/running/error (최근 작업 기준)"""
     rows = get_conn(db).execute("""
