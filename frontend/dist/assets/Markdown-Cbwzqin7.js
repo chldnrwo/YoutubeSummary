@@ -1,0 +1,1 @@
+import{j as r}from"./react-BjNUBspy.js";import{M as a,r as o}from"./markdown-CZQg3FMN.js";function d({children:e}){return r.jsx("div",{className:"markdown",children:r.jsx(a,{remarkPlugins:[o],components:{a:({node:s,...n})=>r.jsx("a",{...n,target:"_blank",rel:"noopener noreferrer"})},children:e})})}export{d as default};

@@ -99,3 +99,6 @@ sudo systemctl enable --now insight-pipeline.service
 ## 7. 전환 후 정리 (선택, 안정화 이후)
 - 배포는 이미 수동 실행 전용(`deploy.yml`, `target=new`)입니다. `production` 환경의 Required reviewers 지정을 확인하세요.
 - 레거시 서비스 유닛과 Streamlit 의존성 제거는 별도 작업으로 진행합니다.
+
+## 8. 프론트 배포 (dist 커밋 방식)
+서버에 Node가 없어 `frontend/dist`를 git에 포함합니다(사용자 결정). 프론트 소스를 고치면 `cd frontend && npm run build` 후 `dist`를 함께 커밋해야 서버(`git pull`)에 반영됩니다. 빌드를 잊으면 서버 화면이 옛 버전으로 남습니다.

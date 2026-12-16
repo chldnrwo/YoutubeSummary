@@ -34,5 +34,4 @@ data/
 node_modules/
 
 # frontend build
-frontend/dist/
 frontend/*.tsbuildinfo
