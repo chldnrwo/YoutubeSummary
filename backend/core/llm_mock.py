@@ -187,7 +187,8 @@ class FakeTranscriptApi:
 # ---------------------------------------------------------------- 인스타그램 (yt-dlp)
 def fake_ig_probe(url):
     _record("ig.probe", url=url)
-    return {"duration": float(os.environ.get("MOCK_REEL_DURATION", "45")), "uploader": "mock_creator",
+    d = os.environ.get("MOCK_REEL_DURATION", "45")
+    return {"duration": None if d == "none" else float(d), "uploader": "mock_creator",
             "timestamp": 1765000000, "description": "목업 캡션: 프롬프트 공개! #AI", "title": "mock reel"}
 
 
@@ -195,7 +196,8 @@ def fake_ig_download(url, tmpdir):
     _record("ig.download", url=url)
     path = Path(tmpdir) / "reel.mp4"
     path.write_bytes(b"\x00" * 1024)
-    return {"path": str(path), "has_audio": True}
+    dur = os.environ.get("MOCK_REEL_DOWNLOAD_DURATION")
+    return {"path": str(path), "has_audio": True, "duration": float(dur) if dur else None}
 
 
 def install() -> None:

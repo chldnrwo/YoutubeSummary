@@ -146,6 +146,20 @@ def test_too_long_skips_before_download(env, monkeypatch):
     assert sqlite3.connect(env.db_path).execute("SELECT COUNT(*) FROM insights").fetchone()[0] == 0
 
 
+def test_unknown_probe_duration_is_checked_after_download(env, monkeypatch):
+    """인스타는 probe에 길이가 없을 수 있음 → 다운로드 결과 길이로 판정, 초과면 업로드·생성 전에 중단"""
+    monkeypatch.setenv("MOCK_REEL_DURATION", "none")
+    monkeypatch.setenv("MOCK_REEL_DOWNLOAD_DURATION", "200")
+    job = _submit(env)
+    assert job["result"]["skipped"] == "too_long" and "3분 이상" in job["result"]["message"]
+    assert llm_mock.count("ig.download") == 1
+    assert sum(llm_mock.count(k) for k in ("genai.files.upload", "genai.count_tokens", "genai.generate_content")) == 0
+    llm_mock.reset_calls()
+    monkeypatch.setenv("MOCK_REEL_DOWNLOAD_DURATION", "40")
+    job = _submit(env, code="BBBBBBB0002")
+    assert job["status"] == "done" and job["result"]["duration"] == 40
+
+
 def test_token_limit_skips_generate_and_deletes_remote(env, monkeypatch):
     monkeypatch.setenv("MOCK_REEL_TOKENS", "30001")
     job = _submit(env)

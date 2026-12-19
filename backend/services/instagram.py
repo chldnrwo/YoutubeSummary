@@ -209,7 +209,7 @@ def _format_selector() -> str:
 
 
 def download(url: str, tmpdir: str | Path) -> dict:
-    """영상만 임시 디렉터리에 저장. {path, has_audio}. 캡션은 probe 결과를 사용한다."""
+    """영상만 임시 디렉터리에 저장. {path, has_audio, duration}. 인스타는 probe에 길이가 없는 경우가 있어 다운로드 결과로 보완한다. 캡션은 probe 결과를 사용한다."""
     _cooldown()
     opts = {**ydl_base_opts(), "format": _format_selector(), "outtmpl": str(Path(tmpdir) / "reel.%(ext)s"),
             "merge_output_format": "mp4", "max_filesize": MAX_FILESIZE}
@@ -229,6 +229,9 @@ def download(url: str, tmpdir: str | Path) -> dict:
         if acodec is None and req.get("requested_formats"):
             acodec = next((f.get("acodec") for f in req["requested_formats"] if f.get("acodec") not in (None, "none")), None)
     has_audio = None if acodec is None else acodec != "none"
+    duration = info.get("duration") if isinstance(info, dict) else None
+    if duration is None and isinstance(info, dict):
+        duration = (info.get("requested_downloads") or [{}])[0].get("duration")
     if has_audio is False:
         log.warning("오디오 없는 영상만 받았습니다 (ffmpeg 없음 또는 무음 릴스): %s", url)
-    return {"path": str(files[0]), "has_audio": has_audio}
+    return {"path": str(files[0]), "has_audio": has_audio, "duration": duration}

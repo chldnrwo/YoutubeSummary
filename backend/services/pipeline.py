@@ -327,6 +327,11 @@ def handle_analyze_reel(ctx: JobContext) -> dict:
                 ctx.check_lease()
                 ctx.progress("영상 다운로드 중")
                 dl = instagram.download(url, tmp)
+                # 인스타는 probe에 길이가 없는 경우가 있음 → 다운로드 결과로 보완하고, 초과면 업로드 전에 중단
+                if duration is None:
+                    duration = dl.get("duration")
+                    if duration is not None and duration >= settings.reel_max_duration_s:
+                        return {"skipped": "too_long", "duration": duration, "message": "3분 이상 영상으로 자동 스킵됨"}
                 ctx.check_lease()
                 ctx.progress("Gemini 업로드 중")
                 f = reel_analysis.upload_and_wait(client, dl["path"])
