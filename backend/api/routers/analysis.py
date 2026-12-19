@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from backend.api.deps import current_user, get_app_settings, not_found
 from backend.api.routers.insights import _check_model
 from backend.core.config import Settings
-from backend.services import analysis, feed, insights
+from backend.services import analysis, feed, insights, instagram
 from backend.services import jobs as jobq
 from backend.services.auth import SessionUser
 from backend.services.transcript_core import extract_video_id
@@ -29,6 +29,34 @@ class AnalyzeIn(BaseModel):
     url: str | None = None          # URL 분석 화면
     video_id: str | None = None     # 구독 피드 카드
     model: str = analysis.DEFAULT_MODEL_OPTION
+    high_res: bool = False          # 인스타 릴스: 고해상도 OCR (media_resolution high)
+    dry_run: bool = False           # 인스타 릴스: 토큰만 사전 확인 (생성 호출 없음)
+
+
+def _submit_reel(body: AnalyzeIn, url: str, user: SessionUser, settings: Settings):
+    """인스타 릴스 제출. 정규화(shortcode) → 중복 확인 → 작업 등록. 영상 조회·다운로드는 Worker에서."""
+    if body.model.startswith("qwen"):
+        raise HTTPException(422, "Qwen 모델은 영상 분석을 지원하지 않습니다. Gemini 모델을 선택하세요.")
+    code = instagram.parse_instagram_url(url)
+    if not code and instagram.is_share_url(url):
+        resolved = instagram.resolve_share_url(url)
+        code = instagram.parse_instagram_url(resolved) if resolved else None
+        if not code:
+            raise HTTPException(422, "인스타 공유 링크를 풀 수 없습니다. 릴스 주소(instagram.com/reel/...)를 직접 입력해주세요.")
+    if not code:
+        raise HTTPException(422, "올바른 Instagram 릴스 URL 형식이 아닙니다. (instagram.com/reel/…, /reels/…, /p/…)")
+    video_id = instagram.video_id_of(code)
+    existing = insights.existing_insight_id(settings.db_path, user.user_id, video_id)
+    if existing:  # yt-dlp·Gemini를 호출하지 않고 기존 분석 안내
+        raise HTTPException(409, detail={"code": "already_analyzed", "insight_id": existing,
+                                         "message": "이미 분석한 릴스입니다. 기존 분석을 표시합니다."})
+    payload = {"code": code, "video_id": video_id, "model_option": body.model, "high_res": body.high_res,
+               "dry_run": body.dry_run}
+    key = f"analyze:{user.user_id}:{video_id}" + (":dry" if body.dry_run else "")
+    # 재시도는 영상 재다운로드·재업로드 비용으로 이어지므로 최대 2회 시도
+    job_id, created = jobq.enqueue(settings.db_path, "analyze_reel", payload, user_id=user.user_id,
+                                   dedupe_key=key, max_attempts=2)
+    return {"job_id": job_id, "created": created, "video_id": video_id}
 
 
 @router.post("/api/analysis")
@@ -39,10 +67,12 @@ def submit(body: AnalyzeIn, user: SessionUser = Depends(current_user), settings:
     - video_id: 레거시 구독 피드와 동일 — 표준 URL, 채널·게시일은 서버의 피드 캐시 값 사용(클라이언트 값 미신뢰)
     """
     _check_model(body.model, settings)
+    if body.url and instagram.is_instagram_host(body.url):
+        return _submit_reel(body, body.url.strip(), user, settings)
     if body.url:
         video_id = extract_video_id(body.url.strip())
         if not video_id:
-            raise HTTPException(422, "올바른 YouTube URL 형식이 아닙니다.")
+            raise HTTPException(422, "올바른 YouTube 또는 Instagram 릴스 URL 형식이 아닙니다.")
         payload = {"video_id": video_id, "video_url": body.url.strip(), "fetch_meta": True, "mark_read": True,
                    "model_option": body.model}
     elif body.video_id:

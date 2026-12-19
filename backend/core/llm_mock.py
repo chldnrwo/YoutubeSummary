@@ -58,11 +58,62 @@ def fixture_report() -> str:
 
 
 # ---------------------------------------------------------------- google.genai (신규 SDK)
+REEL_FIXTURE = """# 목업 릴스: 프롬프트 한 줄로 회의록 정리
+
+## 1. 가치 판정
+**[실전 추천]** 화면에 프롬프트 원문이 공개되어 바로 재현할 수 있습니다.
+
+## 2. 핵심 3줄 요약
+1. 회의 녹취를 LLM에 넣어 액션 아이템만 추출합니다.
+2. 역할·출력 형식을 먼저 지정하면 품질이 안정됩니다.
+3. 결과는 표로 받아 바로 공유합니다.
+
+## 3. 등장한 툴·모델·URL·프롬프트
+- 도구: 목업 AI 챗봇
+```
+당신은 회의록 정리 전문가입니다. 아래 녹취에서 액션 아이템을 표로 정리하세요.
+```
+
+## 4. 현실적 제약
+- 무료 플랜은 긴 녹취에 제한이 있을 수 있습니다.
+
+## 5. 실제 활용 아이디어
+1. 주간 회의 정리 자동화
+2. 고객 인터뷰 요약
+"""
+
+
+class _FakeFiles:
+    _seq = 0
+
+    def upload(self, file, config=None):
+        _FakeFiles._seq += 1
+        _record("genai.files.upload", path=str(file))
+        return SimpleNamespace(name=f"files/mock-{_FakeFiles._seq}", state=SimpleNamespace(name="ACTIVE"))
+
+    def get(self, name, config=None):
+        return SimpleNamespace(name=name, state=SimpleNamespace(name="ACTIVE"))
+
+    def delete(self, name, config=None):
+        _record("genai.files.delete", name=name)
+
+
 class _FakeModels:
+    def count_tokens(self, model, contents, config=None):
+        _latency()
+        _record("genai.count_tokens", model=model, with_system=getattr(config, "system_instruction", None) is not None)
+        return SimpleNamespace(total_tokens=int(os.environ.get("MOCK_REEL_TOKENS", "9000")))
+
     def generate_content(self, model, contents, config=None):
         _latency()
         _record("genai.generate_content", model=model, contents=contents,
                 system_instruction=getattr(config, "system_instruction", None))
+        if "[캡션]" in str(contents):
+            usage = SimpleNamespace(prompt_token_count=int(os.environ.get("MOCK_REEL_TOKENS", "9000")),
+                                    candidates_token_count=len(REEL_FIXTURE) // 2, thoughts_token_count=0,
+                                    total_token_count=0)
+            return SimpleNamespace(text=REEL_FIXTURE, usage_metadata=usage,
+                                   candidates=[SimpleNamespace(finish_reason="STOP")])
         text = fixture_report()
         usage = SimpleNamespace(prompt_token_count=len(str(contents)) // 2, candidates_token_count=len(text) // 2,
                                 thoughts_token_count=0, total_token_count=0)
@@ -74,6 +125,7 @@ class FakeGenaiClient:
     def __init__(self, api_key=None, **_):
         self.api_key = api_key
         self.models = _FakeModels()
+        self.files = _FakeFiles()
 
 
 # ---------------------------------------------------------------- google.generativeai (구 SDK)
@@ -132,6 +184,22 @@ class FakeTranscriptApi:
         return [t]
 
 
+# ---------------------------------------------------------------- 인스타그램 (yt-dlp)
+def fake_ig_probe(url):
+    _record("ig.probe", url=url)
+    d = os.environ.get("MOCK_REEL_DURATION", "45")
+    return {"duration": None if d == "none" else float(d), "uploader": "mock_creator",
+            "timestamp": 1765000000, "description": "목업 캡션: 프롬프트 공개! #AI", "title": "mock reel"}
+
+
+def fake_ig_download(url, tmpdir):
+    _record("ig.download", url=url)
+    path = Path(tmpdir) / "reel.mp4"
+    path.write_bytes(b"\x00" * 1024)
+    dur = os.environ.get("MOCK_REEL_DOWNLOAD_DURATION")
+    return {"path": str(path), "has_audio": True, "duration": float(dur) if dur else None}
+
+
 def install() -> None:
     """프로세스 전역 SDK 진입점을 mock으로 교체 (멱등)"""
     global _installed
@@ -146,6 +214,9 @@ def install() -> None:
     old_sdk.configure = lambda *a, **k: None
 
     from backend.services import transcript_core
+    from backend.services import instagram
+    instagram.probe = fake_ig_probe
+    instagram.download = fake_ig_download
     transcript_core.YouTubeTranscriptApi = FakeTranscriptApi
     transcript_core._get_proxy_config = lambda: None
     _installed = True

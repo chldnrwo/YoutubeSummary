@@ -71,6 +71,48 @@
 
 ---
 
+## 📷 인스타그램 릴스 분석 (AI 활용 팁 검증)
+
+'URL 분석' 화면에 `instagram.com/reel/…`, `/reels/…`, `/p/…`(모바일 `/share/…` 링크 포함)를 넣으면 영상을 통째로 Gemini에 올려 **가치 판정(실전 추천/아이디어 참고/거품·DM유도) · 3줄 요약 · 툴·프롬프트 원문 · 현실적 제약 · 활용 아이디어**를 만들고, 기존 '저장된 분석' 목록·알림·검색·RAG에 같은 방식으로 저장합니다(채널은 `Instagram · @계정`, RAG 메타데이터 `source=instagram`). 신문 발행·위키 추출 대상은 아닙니다. 재분석은 지원하지 않으며(삭제 후 재제출), 유튜브 분석 흐름은 그대로입니다.
+
+### 비용 안전장치 (순서대로 적용)
+1. 쿼리(`?evlk=…`)를 제거한 shortcode(`ig:<code>`)로 이미 분석했는지 확인 → 있으면 yt-dlp·Gemini 호출 없이 기존 분석 안내
+2. 다운로드 전 `yt-dlp` 메타 조회로 길이 확인 → **180초 이상이면 "3분 이상 영상으로 자동 스킵됨"** (다운로드 안 함)
+3. Gemini File API 업로드 → **`count_tokens`로 예상 입력 토큰 계산** → `MAX_REEL_INPUT_TOKENS`(기본 30000) 초과 시 "예상 토큰 초과로 스킵" (고해상도 OCR은 보수적으로 3배/초당 300토큰 보정해 판정)
+4. **Dry-run** 체크 시 토큰·길이만 알림으로 알려 주고 생성 없이 종료
+5. 생성은 1회, Thinking은 최소(2.5 계열 예산 0, 3.x는 MINIMAL), 출력 상한 4096토큰. 실제 입력/출력 토큰과 길이는 로그와 `insights.media_meta_json`에 기록
+6. 성공·스킵·오류와 무관하게 `finally`에서 Gemini 원격 파일과 로컬 임시 영상을 삭제
+7. yt-dlp 호출 사이 5~10초 랜덤 쿨다운(`INSTAGRAM_COOLDOWN_S`), 인증 오류는 재시도하지 않음(작업 최대 2회 시도)
+
+### yt-dlp 설치·갱신
+```bash
+pip install -r requirements.txt        # yt-dlp 포함 (버전 고정)
+pip install -U yt-dlp                  # 인스타 추출이 갑자기 실패하면 먼저 갱신
+sudo apt install -y ffmpeg             # 권장: 소리 있는 영상(video+audio) 병합에 사용. 없어도 동작은 함
+```
+
+### 부계정 cookies.txt 추출·갱신
+인스타는 비로그인 접근을 자주 막으므로 **본 계정이 아닌 분석 전용 부계정**의 쿠키를 사용하세요(차단·잠금 위험 분리).
+1. PC 브라우저에서 부계정으로 instagram.com에 로그인한다.
+2. 확장 프로그램 "Get cookies.txt LOCALLY"(또는 동등한 로컬 전용 도구)로 `instagram.com` 쿠키를 **Netscape 형식** `cookies.txt`로 내보낸다. 쿠키 파일은 로그인 권한과 같으니 메신저·저장소에 올리지 않는다.
+3. 서버에 복사하고 권한을 제한한다.
+   ```bash
+   sudo install -m 640 -o root -g ubuntu cookies.txt /etc/insight-pipeline/instagram_cookies.txt
+   ```
+4. `/etc/insight-pipeline/insight.env`에 `INSTAGRAM_COOKIES_PATH=/etc/insight-pipeline/instagram_cookies.txt` 를 넣고 Worker를 재시작한다(`sudo systemctl restart insight-worker`). 이후 **쿠키 파일만 교체하면** 다음 작업부터 반영된다(재시작 불필요).
+5. 갱신: 알림에 **"인스타 쿠키 만료/로그인 필요"** 가 뜨면 2~3단계를 반복한다. 비공개·삭제된 게시물이나 IP 차단(클라우드 IP는 막히기 쉬움)일 때도 같은 알림이 나오므로 브라우저에서 해당 릴스가 보이는지 먼저 확인한다.
+- 로컬 개발 전용: 쿠키 파일이 없으면 `INSTAGRAM_COOKIES_BROWSER=chrome`(예)로 브라우저 쿠키를 직접 읽을 수 있다. 서버에서는 사용하지 않는다.
+
+### ✅ Google Cloud 결제 예산 알림(Budget Alert) 수동 체크리스트
+Gemini 영상 호출은 코드의 상한만으로는 월 합계를 막지 못하므로, **API 키가 속한 프로젝트**에 예산 알림을 직접 설정하세요. (예산 알림은 알려 줄 뿐 결제를 자동으로 멈추지 않습니다.)
+- [ ] Google Cloud 콘솔 → **결제(Billing)** → 사용 중인 결제 계정 선택
+- [ ] **예산 및 알림(Budgets & alerts)** → **예산 만들기**
+- [ ] 범위: 이 앱의 Gemini API 키가 속한 **프로젝트만** 선택 (키 소속은 AI Studio/API 및 서비스 → 사용자 인증 정보에서 확인)
+- [ ] 금액: **월 5~10달러**(원하는 한도)로 지정, 기간은 '월별'
+- [ ] 알림 임계값: **50% / 90% / 100%** (원하면 예상 지출 기준 100%도 추가)
+- [ ] 알림 수신: 결제 관리자 **이메일** 사용 확인(또는 추가 수신자 지정). 스팸함 점검
+- [ ] 한 달 뒤 **보고서(Reports)** 에서 프로젝트·SKU별 실제 지출과 `[REEL TOKEN USAGE]` 로그를 대조
+- [ ] 한도에 가까워지면 `MAX_REEL_INPUT_TOKENS`를 낮추거나 Dry-run으로 먼저 확인하는 습관을 들인다
 ## 🛠 기술 스택
 
 | 영역 | 기술 |

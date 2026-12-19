@@ -29,8 +29,10 @@ export type InsightDetail = {
   category: string | null
   channel_title: string | null
   model_name: string | null
-  thumbnail_url: string
+  thumbnail_url: string | null
   transcript_preview?: string
+  source?: 'youtube' | 'instagram'
+  media_meta?: { duration?: number; prompt_tokens?: number; output_tokens?: number; media_resolution?: string; audio?: boolean | null }
 }
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled'

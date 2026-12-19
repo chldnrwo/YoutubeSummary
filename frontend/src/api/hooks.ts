@@ -110,7 +110,7 @@ export const useModels = () =>
   useQuery({ queryKey: ['models'], queryFn: () => api<{ options: ModelOption[]; default: string }>('/api/analysis/models'), staleTime: Infinity })
 
 export type SubmitResult = { job_id: number; created: boolean; video_id?: string }
-export const submitAnalysis = (body: { url?: string; video_id?: string; model?: string }) =>
+export const submitAnalysis = (body: { url?: string; video_id?: string; model?: string; high_res?: boolean; dry_run?: boolean }) =>
   api<SubmitResult>('/api/analysis', { method: 'POST', body })
 
 const TERMINAL = new Set(['done', 'error', 'cancelled'])

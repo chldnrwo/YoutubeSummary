@@ -166,6 +166,9 @@ details.card > summary { cursor: pointer; }
 .login-card { text-align: center; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 2.5rem 2rem; max-width: 460px; width: 100%; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 0.75rem; }
 .url-form { display: grid; grid-template-columns: 1fr minmax(200px, 300px) auto; gap: 0.5rem; margin: 1rem 0; }
 @media (max-width: 700px) { .url-form { grid-template-columns: 1fr; } }
+.ig-options { grid-column: 1 / -1; display: flex; gap: 1rem; flex-wrap: wrap; font-size: 0.85rem; color: var(--muted); }
+.ig-options label { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }
+.notice-card { border: 1px solid var(--border, #ddd); border-radius: 8px; padding: 0.8rem 1rem; margin: 0.8rem 0; }
 .transcript { white-space: pre-wrap; max-height: 240px; overflow: auto; font-size: 0.85rem; }
 .detail-head { display: grid; grid-template-columns: 2fr 1fr; gap: 1rem; align-items: start; }
 .detail-head h1 { font-size: 1.35rem; }

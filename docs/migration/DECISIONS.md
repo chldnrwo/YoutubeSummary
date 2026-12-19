@@ -139,3 +139,13 @@
 - 운영 사본 없이 실행되는 합성 데이터 fixture(`synth_db`)와 `test_review_fixes.py`(하트비트 실패, LeaseLost, 슬롯 분리, SIGTERM·종료·재기동, 보존 정책, 스케줄 복구, 삭제 경쟁, 쿠키·롤백, 허용 목록, 일관성 도구, hidden 격리), 프론트 컴포넌트 테스트(`review.test.tsx`)를 추가했습니다. 운영 사본이 필요한 기존 테스트는 `prod_copy` 마커가 자동 부여되어 `-m "not prod_copy"`로 제외할 수 있고, 사본이 없으면 skip됩니다. 사본 복제본은 테스트 후 즉시 삭제합니다(이전에 220MB씩 쌓여 디스크가 찼음).
 - 브라우저 E2E(Playwright 등)는 도입하지 않았습니다. 대신 API 수준 흐름(Worker 연동 포함)과 컴포넌트 테스트로 대체했고, 실제 브라우저 확인은 수동 스모크입니다(한계로 기록).
 - **M6** `test_replay_equivalence.py`: 같은 LLM 응답(합성 6종 + 로컬에 있는 live 기록 9건)을 레거시 원본과 신규 서비스에 재생해 파싱 결과가 같고, Worker가 저장한 행·FTS·Chroma 문서·메타데이터가 레거시 `save_insight` 규칙과 같음을 확인합니다(live API 호출 없음). **이것은 응답 이후 경로의 동등성만 증명하며, 분석 품질의 통계적 동등성은 미확정입니다.** id861 GT 커버리지 6/7/6 → 5/4/5(과거 범위 3~9)는 표본 3회로 판단할 수 없어 추가 표본이 필요합니다(BENCHMARK 6.4, 사용자 승인 필요).
+
+## ADR-020 인스타그램 릴스 분석 파이프라인과 비용 가드 (2026-12-19)
+- **식별자**: `video_id = "ig:<shortcode>"`. YouTube ID에 `:`가 없어 충돌하지 않으며, 중복 확인·dedupe_key·Chroma 문서 id·삭제 흐름을 그대로 재사용한다. `video_url`은 정규 URL(`/reel/<code>/`), 캡션은 `transcript` 컬럼(FTS 검색 대상), 채널은 `Instagram · @계정`.
+- **신규 컬럼** `insights.media_meta_json`(v9, ADD-only): 영상 길이·count_tokens 값·실제 입력/출력/추론 토큰·해상도·오디오 여부.
+- **작업 유형 `analyze_reel`**: 중복 → yt-dlp 메타(길이) → 다운로드 → File API 업로드 → count_tokens → (Dry-run/상한) → 생성 1회. 단계 결과는 체크포인트에 저장. `max_attempts=2`(재시도는 재다운로드·재업로드 비용). 인증·차단 오류는 `PermissionError` 계열이라 재시도하지 않는다.
+- **count_tokens 한계**: `media_resolution`을 반영하지 못하므로 high일 때 `max(×3, +초당 300토큰)`의 보수적 guard 값으로 상한을 판정한다. system_instruction은 CountTokensConfig로 전달하고 거부되면 본문에 합산한다.
+- **Thinking**: 2.5 계열 `thinking_budget`(pro 128/그 외 0), 3.x `thinking_level`(pro LOW/그 외 MINIMAL). thinking 인자 400 오류는 LOW로 1회만 재시도(거부된 요청은 과금 없음).
+- **제외 범위**: 재분석(영상 재다운로드 비용)·신문·위키(금융 로직, 호출 1회 추가)는 릴스에서 제외. 릴스는 `wiki_extracted=1`로 저장해 위키 '대기' 집계에 섞이지 않게 한다. Qwen은 영상 입력이 불가해 거부.
+- **Frozen 영향 없음**: `analysis_core.py`·`transcript_core.py`·retrieval/rag_agent/wiki는 수정하지 않았다. `_embed_and_upsert`(pipeline.py)만 릴스일 때 `Source: Instagram Reel` 접두와 `source=instagram` 메타데이터를 추가하며 YouTube 값은 동일하다.
+- **쿨다운·공유 링크**: 모든 yt-dlp 호출 앞에서 프로세스 내 직렬 쿨다운(기본 5~10초). `/share/` 링크는 인스타 호스트 한정 리다이렉트(최대 4홉)로 shortcode를 푼다.
