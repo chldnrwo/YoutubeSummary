@@ -185,10 +185,11 @@ export const useStockSearch = (q: string) =>
 
 // ---------------------------------------------------------------- 기타
 export const useNewspapers = () => useQuery({ queryKey: ['newspapers'], queryFn: items<Newspaper>('/api/newspapers') })
-export const useSummary = (days: number, channels: string[]) => {
-  const qs = new URLSearchParams({ days: String(days) })
+export type SummarySource = 'youtube' | 'instagram'
+export const useSummary = (days: number, channels: string[], source: SummarySource = 'youtube') => {
+  const qs = new URLSearchParams({ days: String(days), source })
   channels.forEach((c) => qs.append('channels', c))
-  return useQuery({ queryKey: ['summary', days, channels], queryFn: () => api<SummaryData>(`/api/summary?${qs}`), placeholderData: (prev) => prev })
+  return useQuery({ queryKey: ['summary', days, channels, source], queryFn: () => api<SummaryData>(`/api/summary?${qs}`), placeholderData: (prev) => prev })
 }
 export const useFactsheet = (enabled: boolean) =>
   useQuery({ queryKey: ['factsheet'], enabled, queryFn: () => api<{ content: string }>('/api/settings/factsheet') })

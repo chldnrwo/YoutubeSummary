@@ -65,7 +65,8 @@ function Shell({ name, image }: { name: string | null; image: string | null }) {
     <div className={`app ${menuOpen ? 'side-open' : ''}`}>
       <header className="topbar">
         <button className="icon-btn mobile-only" aria-label="사이드바" onClick={() => setMenuOpen((v) => !v)}>☰</button>
-        <NavLink to="/" className="brand">🔍 Insight Pipeline</NavLink>
+        <NavLink to="/" className="brand">🔍 <span className="brand-text">Insight Pipeline</span></NavLink>
+        <span className="page-name mobile-only ellipsis">{MENUS.find((m) => (m.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(m.to)))?.label.replace(/^\S+\s/, '') ?? ''}</span>
         <nav className="menus" aria-label="메뉴">
           {MENUS.map((m) => (
             <NavLink key={m.to} to={m.to} end={m.to === '/'} onMouseEnter={() => m.load?.()} onFocus={() => m.load?.()}
@@ -91,7 +92,17 @@ function Shell({ name, image }: { name: string | null; image: string | null }) {
           </button>
         </div>
       </header>
-      <Sidebar />
+      <div className="backdrop" onClick={() => setMenuOpen(false)} />
+      <Sidebar>
+        <nav className="drawer-menus" aria-label="모바일 메뉴">
+          {MENUS.map((m) => (
+            <NavLink key={m.to} to={m.to} end={m.to === '/'} className={({ isActive }) => `drawer-menu ${isActive ? 'active' : ''}`}>
+              {m.label}
+            </NavLink>
+          ))}
+          <hr />
+        </nav>
+      </Sidebar>
       <main className="main">
         <ErrorBoundary resetKey={loc.pathname}>
         <Suspense fallback={<PageFallback />}>

@@ -1,10 +1,10 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { submitAnalysis, useInsight, useModels } from '../api/hooks'
 import type { Job } from '../api/types'
 import JobProgress from '../components/JobProgress'
 import Markdown from '../components/LazyMarkdown'
 import { download } from '../lib/format'
-import { isInstagramReelUrl, isInstagramUrl, isYoutubeUrl } from '../lib/instagram'
+import { isInstagramReelUrl, isInstagramUrl, isYoutubeUrl, PENDING_SHARE_KEY } from '../lib/instagram'
 import { useToast } from '../lib/jobs'
 
 const STORE = 'url-analysis-job'
@@ -44,6 +44,15 @@ export default function UrlAnalysis() {
   const [dryRun, setDryRun] = useState(false)
   const [note, setNote] = useState<string | null>(null)   // 릴스 스킵·Dry-run 결과 안내
   const isIg = isInstagramUrl(url)
+
+  // 공유로 들어온 URL을 입력칸에 채움 (분석 시작은 사용자가 직접 누름)
+  useEffect(() => {
+    const shared = localStorage.getItem(PENDING_SHARE_KEY)
+    if (!shared) return
+    localStorage.removeItem(PENDING_SHARE_KEY)
+    setUrl(shared)
+    toast({ kind: 'info', text: '📥 공유된 URL을 입력했습니다. 🚀 분석 시작을 눌러주세요.' })
+  }, [toast])
 
   const onDone = useCallback((job: Job) => {
     setInsightId(job.result?.insight_id ?? null)
@@ -86,7 +95,7 @@ export default function UrlAnalysis() {
         <input
           type="url"
           inputMode="url"
-          placeholder="YouTube 또는 Instagram 릴스 URL (https://www.youtube.com/watch?v=… / https://www.instagram.com/reel/…)"
+          placeholder="YouTube 또는 Instagram 릴스 URL 붙여넣기"
           aria-label="YouTube 또는 Instagram URL"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
