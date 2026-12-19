@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import random
@@ -156,7 +157,33 @@ def ydl_base_opts() -> dict:
         opts["cookiefile"] = cookies
     elif browser:
         opts["cookiesfrombrowser"] = (browser,)
+    # 쿠키·브라우저가 모두 비어 있으면 비로그인 모드로 시도한다(오류 아님).
+    proxy = _proxy_url(logged_in=bool(cookies or browser))
+    if proxy:
+        opts["proxy"] = proxy
     return opts
+
+
+def _proxy_url(logged_in: bool) -> str:
+    """INSTAGRAM_PROXY_URL이 있으면 그것을 쓴다. 없으면 비로그인일 때만 config.json의 Webshare(회전) 프록시를 쓴다.
+
+    로그인 쿠키와 회전 프록시를 함께 쓰면 요청마다 IP가 바뀌어 계정 체크포인트가 걸릴 수 있으므로,
+    쿠키를 쓰는 경우 Webshare 자동 fallback은 하지 않는다(명시한 INSTAGRAM_PROXY_URL만 적용).
+    """
+    explicit = os.environ.get("INSTAGRAM_PROXY_URL", "").strip()
+    if explicit:
+        return explicit
+    if logged_in:
+        return ""
+    try:
+        from backend.services.transcript_core import CONFIG_PATH
+        if Path(CONFIG_PATH).exists():
+            cfg = json.loads(Path(CONFIG_PATH).read_text(encoding="utf-8")).get("WEBSHARE_PROXY", {})
+            if cfg.get("enabled") and cfg.get("username") and cfg.get("password"):
+                return f"http://{cfg['username']}:{cfg['password']}@p.webshare.io:80"
+    except Exception as e:  # 프록시 설정 실패는 직접 연결로 대체
+        log.warning("Webshare 프록시 설정 로드 실패, 직접 연결 사용: %s", type(e).__name__)
+    return ""
 
 
 _AUTH_HINT = re.compile(
