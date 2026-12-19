@@ -168,11 +168,12 @@ export function FactsheetEditor({ isAdmin = true }: { isAdmin?: boolean }) {
   )
 }
 
-export default function Sidebar() {
+export default function Sidebar({ children }: { children?: React.ReactNode }) {
   const loc = useLocation()
   const me = useMe()
   return (
     <aside className="sidebar">
+      {children}
       <FactsheetEditor isAdmin={!!me.data?.user?.is_admin} />
       <hr />
       {loc.pathname.startsWith('/rag') ? <RagSidebar /> : <InsightSidebar />}

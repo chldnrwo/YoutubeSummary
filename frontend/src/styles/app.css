@@ -68,14 +68,41 @@ thead th { position: sticky; top: 0; background: var(--panel); }
 .main { overflow-y: auto; }
 .page { max-width: 1100px; margin: 0 auto; padding: 1.25rem 1.5rem 4rem; }
 .mobile-only { display: none; }
+.drawer-menus, .backdrop { display: none; }
+.sum-title { line-height: 1.4; }
 @media (max-width: 900px) {
-  .app { grid-template-columns: 1fr; }
-  .sidebar { position: fixed; top: var(--top-h); left: 0; bottom: 0; width: min(85vw, var(--side-w)); z-index: 20; transform: translateX(-100%); transition: transform 0.2s; }
+  .app { grid-template-columns: 1fr; height: 100vh; height: 100dvh; }
+  .topbar { gap: 0.5rem; padding: 0 0.6rem; padding-top: env(safe-area-inset-top); }
+  .menus, .brand-text { display: none; }          /* 메뉴는 ☰ 드로어로 이동 */
+  .page-name { flex: 1; min-width: 0; font-weight: 700; }
+  .icon-btn { min-width: 40px; min-height: 40px; font-size: 1.15rem; }
+  .sidebar { position: fixed; top: var(--top-h); left: 0; bottom: 0; width: min(85vw, var(--side-w)); z-index: 30; transform: translateX(-100%); transition: transform 0.2s; overscroll-behavior: contain; }
   .side-open .sidebar { transform: none; box-shadow: 0 0 40px rgba(0, 0, 0, 0.3); }
+  .side-open .backdrop { display: block; position: fixed; inset: var(--top-h) 0 0 0; background: rgba(0, 0, 0, 0.4); z-index: 25; }
   .mobile-only { display: inline-flex; }
+  .drawer-menus { display: flex; flex-direction: column; gap: 0.15rem; }
+  .drawer-menu { padding: 0.75rem 0.8rem; border-radius: 8px; color: var(--text); font-size: 1rem; }
+  .drawer-menu:hover { text-decoration: none; background: var(--accent-weak); }
+  .drawer-menu.active { background: var(--accent); color: #fff; }
   .profile span { display: none; }
-  .page { padding: 1rem; }
+  .page { padding: 0.9rem 0.8rem 4rem; }
+  h1 { font-size: 1.25rem; }
+  .card { padding: 0.6rem 0.75rem; }
+  input, select, textarea { font-size: 16px; }      /* iOS 입력 시 자동 확대 방지 */
+  .btn, .chip, .tab { min-height: 40px; }
+  .btn-sm { min-height: 34px; }
+  .toolbar { gap: 0.5rem; }
+  .toolbar .btn { flex: 1 1 auto; }
+  .grid3 { grid-template-columns: 1fr; }
+  .hot-grid { grid-template-columns: repeat(2, 1fr); }
+  .bubble.user { max-width: 92%; }
+  .chat-input { padding-bottom: calc(0.75rem + env(safe-area-inset-bottom)); }
+  .toasts { left: 0.6rem; right: 0.6rem; bottom: calc(0.6rem + env(safe-area-inset-bottom)); max-width: none; }
+  .sum-meta { display: block; }                     /* 요약 제목/메타를 두 줄로 */
+  .metrics { grid-template-columns: repeat(2, 1fr); }
+  .table-wrap { max-height: 60vh; }
 }
+@media (hover: none) { .side-item .icon-btn { opacity: 1; } }
 
 /* ---------- 사이드바 ---------- */
 .side-header { display: flex; justify-content: space-between; align-items: center; }
@@ -143,7 +170,7 @@ details.card > summary { cursor: pointer; }
 /* ---------- 로딩·알림 ---------- */
 .spinner { display: inline-block; width: 1em; height: 1em; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -0.15em; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.boot { display: grid; place-items: center; height: 100vh; font-size: 2rem; }
+.boot { display: grid; place-items: center; height: 100vh; height: 100dvh; font-size: 2rem; }
 @keyframes pulse { 50% { opacity: 0.5; } }
 .skeleton-line, .skeleton-title, .skeleton-block, .skeleton-card { background: var(--border); border-radius: 6px; animation: pulse 1.2s ease-in-out infinite; }
 .skeleton-line { height: 0.9rem; margin: 0.55rem 0; }
@@ -165,7 +192,7 @@ details.card > summary { cursor: pointer; }
 .login { display: grid; place-items: center; min-height: 100vh; padding: 1rem; }
 .login-card { text-align: center; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 2.5rem 2rem; max-width: 460px; width: 100%; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 0.75rem; }
 .url-form { display: grid; grid-template-columns: 1fr minmax(200px, 300px) auto; gap: 0.5rem; margin: 1rem 0; }
-@media (max-width: 700px) { .url-form { grid-template-columns: 1fr; } }
+@media (max-width: 700px) { .url-form { grid-template-columns: 1fr; } .url-form .btn { min-height: 46px; } }
 .ig-options { grid-column: 1 / -1; display: flex; gap: 1rem; flex-wrap: wrap; font-size: 0.85rem; color: var(--muted); }
 .ig-options label { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }
 .notice-card { border: 1px solid var(--border, #ddd); border-radius: 8px; padding: 0.8rem 1rem; margin: 0.8rem 0; }

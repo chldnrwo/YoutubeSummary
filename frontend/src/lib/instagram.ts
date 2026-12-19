@@ -20,6 +20,20 @@ export function isInstagramReelUrl(raw: string): boolean {
   return u.pathname.startsWith('/share/') || (IG_PATH.test(u.pathname))
 }
 
+export const PENDING_SHARE_KEY = 'pending-share-url'
+const URL_IN_TEXT = /https?:\/\/[^\s<>"']+/gi
+
+/** 공유 시트/단축어가 넘긴 url·text·title에서 분석 가능한(유튜브·인스타) 첫 URL을 추출. 없으면 null */
+export function extractSharedUrl(params: URLSearchParams): string | null {
+  for (const key of ['url', 'text', 'title']) {
+    for (const m of params.get(key)?.match(URL_IN_TEXT) ?? []) {
+      const u = m.replace(/[)\].,!?]+$/, '')
+      if (isInstagramUrl(u) || isYoutubeUrl(u)) return u
+    }
+  }
+  return null
+}
+
 export function isYoutubeUrl(raw: string): boolean {
   const u = parse(raw)
   return !!u && /(^|\.)(youtube\.com|youtu\.be)$/i.test(u.hostname)

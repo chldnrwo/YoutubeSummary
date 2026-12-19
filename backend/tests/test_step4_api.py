@@ -459,9 +459,14 @@ def test_factsheet_newspaper_summary(app_env, monkeypatch):
     assert json.loads(app_env.settings.config_path.read_text(encoding="utf-8"))["KEY_FIGURES_FACTSHEET"] == "테스트 팩트시트"
     assert api.get("/api/settings/factsheet").json()["content"] == "테스트 팩트시트"
 
-    s = api.get("/api/summary", params={"days": 28}).json()
+    s = api.get("/api/summary", params={"days": 28, "source": "all"}).json()
     from backend.services import insights
     assert s == json.loads(json.dumps(insights.summary_data(app_env.db, 1, 28)))
+    # 기본값은 youtube: ig: 항목 제외, instagram은 ig:만
+    yt = api.get("/api/summary", params={"days": 28}).json()
+    ig = api.get("/api/summary", params={"days": 28, "source": "instagram"}).json()
+    assert len(yt["items"]) + len(ig["items"]) == len(s["items"])
+    assert api.get("/api/summary", params={"days": 28, "source": "x"}).status_code == 422
 
     r = api.post("/api/newspapers", json={"start": "2026-11-01", "end": "2026-11-07"}).json()
     assert api.post("/api/newspapers", json={"start": "2026-11-01", "end": "2026-11-07"}).json()["job_id"] == r["job_id"]

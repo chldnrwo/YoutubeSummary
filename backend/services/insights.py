@@ -196,13 +196,15 @@ def unhide_video(db: Path, user_id: int, video_id: str) -> None:
 
 # ------------------------------------------------------------------ 요약 데이터 화면
 def summary_data(db: Path, user_id: int, days: int, channels: list[str] | None = None,
-                 now: datetime | None = None) -> dict:
-    """레거시 '요약 데이터' 화면과 동일한 필터(created_at UTC 기준 최근 N일)·포맷"""
+                 now: datetime | None = None, source: str = "all") -> dict:
+    """레거시 '요약 데이터' 화면과 동일한 필터(created_at UTC 기준 최근 N일)·포맷.
+    source: 'youtube'(ig: 제외) | 'instagram'(ig:만) | 'all'(레거시 동작, 기본)"""
     now = now or datetime.utcnow()
     cutoff = (now - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
-    rows = rows_to_dicts(get_conn(db).execute("""
+    src_sql = {"youtube": " AND video_id NOT LIKE 'ig:%'", "instagram": " AND video_id LIKE 'ig:%'"}.get(source, "")
+    rows = rows_to_dicts(get_conn(db).execute(f"""
         SELECT id, video_id, title, analysis_result, created_at, published_at, channel_title
-        FROM insights WHERE user_id = ? AND substr(created_at,1,19) >= ?
+        FROM insights WHERE user_id = ? AND substr(created_at,1,19) >= ?{src_sql}
         ORDER BY created_at DESC, id DESC""", (user_id, cutoff)))
     all_channels = sorted({r["channel_title"] for r in rows if r["channel_title"]})
     if channels:

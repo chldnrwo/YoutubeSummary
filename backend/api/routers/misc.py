@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
@@ -42,11 +43,13 @@ def publish(body: NewspaperIn, user: SessionUser = Depends(current_user), settin
 
 @router.get("/summary")
 def summary(days: int = 3, channels: list[str] | None = Query(None),
+            source: Literal["youtube", "instagram", "all"] = "youtube",
             user: SessionUser = Depends(current_user), settings: Settings = Depends(get_app_settings)):
-    """레거시 '요약 데이터' 화면: 최근 N일(3/7/14/28) 저장분, 채널 필터, 내보내기 텍스트(full_text) 동일 포맷"""
+    """레거시 '요약 데이터' 화면: 최근 N일(3/7/14/28) 저장분, 채널 필터, 내보내기 텍스트(full_text) 동일 포맷.
+    source 기본값은 youtube(인스타 릴스 제외), instagram/all로 전환"""
     if days not in (3, 7, 14, 28):
         raise HTTPException(422, "days는 3, 7, 14, 28 중 하나입니다.")
-    return insights.summary_data(settings.db_path, user.user_id, days, channels)
+    return insights.summary_data(settings.db_path, user.user_id, days, channels, source=source)
 
 
 @router.get("/settings/factsheet")
