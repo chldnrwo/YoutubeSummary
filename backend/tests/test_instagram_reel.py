@@ -303,3 +303,25 @@ def test_reel_excluded_from_newspaper_and_wiki(env):
     jid, _ = jobq.enqueue(env.db_path, "extract_wiki", {"insight_id": job["result"]["insight_id"]}, user_id=1)
     Worker(env).drain(timeout=10)
     assert jobq.get_job(env.db_path, 1, jid)["result"]["wiki"] == "skip"
+
+
+def test_proxy_and_anonymous_mode(monkeypatch, tmp_path):
+    from backend.services import transcript_core
+    cfg = tmp_path / "config.json"
+    cfg.write_text('{"WEBSHARE_PROXY": {"enabled": true, "username": "u", "password": "p"}}', encoding="utf-8")
+    monkeypatch.setattr(transcript_core, "CONFIG_PATH", cfg)
+    for k in ("INSTAGRAM_COOKIES_PATH", "INSTAGRAM_COOKIES_BROWSER", "INSTAGRAM_PROXY_URL"):
+        monkeypatch.delenv(k, raising=False)
+    # 쿠키 없음: 오류 없이 비로그인 + Webshare fallback
+    o = instagram.ydl_base_opts()
+    assert "cookiefile" not in o and o["proxy"] == "http://u:p@p.webshare.io:80"
+    # 명시 프록시가 우선
+    monkeypatch.setenv("INSTAGRAM_PROXY_URL", "http://x:y@1.2.3.4:8080")
+    assert instagram.ydl_base_opts()["proxy"] == "http://x:y@1.2.3.4:8080"
+    # 쿠키 사용 시 회전 프록시 fallback 금지(명시 프록시가 없으면 프록시 없음)
+    monkeypatch.delenv("INSTAGRAM_PROXY_URL")
+    ck = tmp_path / "c.txt"
+    ck.write_text("# Netscape", encoding="utf-8")
+    monkeypatch.setenv("INSTAGRAM_COOKIES_PATH", str(ck))
+    o = instagram.ydl_base_opts()
+    assert o["cookiefile"] == str(ck) and "proxy" not in o
