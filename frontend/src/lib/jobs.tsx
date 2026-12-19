@@ -14,6 +14,7 @@ export const useToast = () => useContext(ToastCtx)
 // 작업 유형별로 완료 시 다시 불러올 데이터
 const INVALIDATE: Record<string, (j: Job) => unknown[][]> = {
   analyze_video: () => [['insights'], ['feed']],
+  analyze_reel: () => [['insights']],
   reanalyze: (j) => [['insight', j.payload.insight_id], ['insights']],
   generate_newspaper: () => [['newspapers']],
   fetch_stock: () => [['stocks'], ['prices'], ['consensus']],
@@ -58,7 +59,14 @@ export function JobsProvider({ children, enabled }: { children: ReactNode; enabl
       const label = watched.current.get(job.id)
       if (label) {
         watched.current.delete(job.id)
-        toast(job.status === 'done'
+        // 릴스: 중복·길이/토큰 스킵·Dry-run은 결과 메시지를 그대로 알림 (정상 저장만 '완료')
+        const note = job.status === 'done' && job.type === 'analyze_reel' && !job.result?.insight_id ? job.result?.message : null
+        const dup = job.status === 'done' && job.type === 'analyze_reel' && job.result?.duplicate
+        toast(dup
+          ? { kind: 'info', text: `ℹ️ ${job.result?.message ?? '이미 분석한 릴스입니다.'}` }
+          : note
+          ? { kind: 'info', text: `ℹ️ ${note}` }
+          : job.status === 'done'
           ? { kind: 'success', text: `✅ ${label} 완료` }
           : { kind: 'error', text: `❌ ${label} 실패: ${job.error ?? ''}`.slice(0, 200) })
       }

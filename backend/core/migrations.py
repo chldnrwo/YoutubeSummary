@@ -95,6 +95,13 @@ def _m008_hidden_per_user(conn: sqlite3.Connection) -> None:
         conn.execute(stmt)
 
 
+def _m009_media_meta(conn: sqlite3.Connection) -> None:
+    """인스타 릴스 분석의 영상 길이·실제 토큰 등 메타데이터. ADD COLUMN만 (레거시 앱과 호환)."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(insights)")}
+    if "media_meta_json" not in cols:
+        conn.execute("ALTER TABLE insights ADD COLUMN media_meta_json TEXT")
+
+
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "baseline schema", _m001_baseline),
     (2, "read indexes", _m002_read_indexes),
@@ -102,6 +109,7 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (5, "fts rebuild", _m005_fts_rebuild),
     (7, "rag citations", _m007_rag_citations),
     (8, "hidden videos per user", _m008_hidden_per_user),
+    (9, "insights media_meta_json", _m009_media_meta),
 ]
 
 

@@ -11,6 +11,7 @@ analyze_video 단계와 멱등성 (ADR-012):
 """
 from __future__ import annotations
 
+import json
 import re
 import threading
 import time
@@ -106,7 +107,10 @@ def _embed_and_upsert(insight_id: int, video_id: str, title: str, analysis_resul
     """레거시 save_insight의 Chroma 블록과 같은 텍스트·메타데이터 (add → upsert)"""
     import google.generativeai as genai
 
+    is_reel = video_id.startswith("ig:")  # 인스타 릴스: 출처 태그를 임베딩 텍스트·메타데이터에 추가
     text_to_embed = f"Title: {title}\n\nAnalysis:\n{analysis_result}"
+    if is_reel:
+        text_to_embed = f"Source: Instagram Reel\n{text_to_embed}"
     embedding = genai.embed_content(model=EMBED_MODEL, content=text_to_embed,
                                     task_type="retrieval_document")['embedding']
     chroma.upsert_insight_doc(insight_id, video_id, embedding, text_to_embed, {
@@ -116,6 +120,7 @@ def _embed_and_upsert(insight_id: int, video_id: str, title: str, analysis_resul
         "created_at": published_at if published_at else "",
         "user_id": user_id if user_id else -1,
         "category": category if category else "그 외",
+        **({"source": "instagram"} if is_reel else {}),
     })
 
 
@@ -142,10 +147,10 @@ def _index_if_present(ctx: "JobContext", insight_id: int, video_id: str, title: 
 def _wiki_step(ctx: JobContext, insight_id: int, user_id: int | None) -> str:
     import wiki
 
-    row = ctx_conn(ctx).execute("SELECT wiki_extracted FROM insights WHERE id = ?", (insight_id,)).fetchone()
+    row = ctx_conn(ctx).execute("SELECT wiki_extracted, video_id FROM insights WHERE id = ?", (insight_id,)).fetchone()
     if row is None:
         return "deleted"
-    if row[0] == 1:
+    if row[0] == 1 or str(row[1]).startswith("ig:"):  # 릴스는 금융·시황용 위키 추출 대상이 아님
         return "skip"
     api_key = ctx.settings.google_api_key  # 레거시와 동일하게 config.json 키 사용
     if not (api_key and user_id):
@@ -265,6 +270,141 @@ def handle_analyze_video(ctx: JobContext) -> dict:
 
     return {"insight_id": insight_id, "title": llm["title"], "category": llm["category"],
             "model": llm["model"], "warnings": warnings}
+
+
+# ---------------------------------------------------------------- analyze_reel (인스타그램 릴스)
+def _reel_iso(ts) -> str | None:
+    from datetime import datetime, timezone
+
+    try:
+        return datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if ts else None
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def handle_analyze_reel(ctx: JobContext) -> dict:
+    """
+    비용 가드 순서: 중복 확인 → yt-dlp 메타 조회(길이) → 다운로드 → File API 업로드 → count_tokens → 상한/Dry-run → 생성 1회.
+    성공·스킵·오류 어느 경우든 finally에서 원격 업로드 파일을 삭제하고, 임시 디렉터리(.mp4)는 컨텍스트가 정리한다.
+    저장 이후 단계(saved/chroma)는 유튜브와 같은 멱등 구조.
+    """
+    import tempfile
+
+    from google import genai
+
+    from backend.services import instagram, insights, reel_analysis
+
+    p = ctx.job["payload"]
+    code, video_id, user_id = p["code"], p["video_id"], ctx.job["user_id"]
+    url = instagram.canonical_url(code)
+    high_res, dry_run = bool(p.get("high_res")), bool(p.get("dry_run"))
+    settings = ctx.settings
+    model = analysis_resolve(p.get("model_option"))
+    if model.startswith("qwen"):
+        raise ValueError("Qwen 모델은 영상 분석을 지원하지 않습니다.")
+
+    # 1) 이미 분석된 릴스는 yt-dlp·Gemini를 부르지 않음
+    if "saved" not in ctx.steps and "llm" not in ctx.steps:
+        existing = insights.existing_insight_id(ctx.db, user_id, video_id)
+        if existing:
+            return {"insight_id": existing, "duplicate": True, "message": "이미 분석한 릴스입니다.", "warnings": []}
+
+    if "llm" not in ctx.steps:
+        # 2) 다운로드 전 메타데이터 조회 → 길이 초과면 즉시 중단
+        if "probe" not in ctx.steps:
+            ctx.progress("릴스 정보 조회 중")
+            ctx.save({"probe": instagram.probe(url)}, "릴스 정보 조회 완료")
+        meta = ctx.steps["probe"]
+        duration = meta.get("duration")
+        if duration is not None and duration >= settings.reel_max_duration_s:
+            return {"skipped": "too_long", "duration": duration, "message": "3분 이상 영상으로 자동 스킵됨"}
+
+        caption = meta.get("description") or ""
+        client = genai.Client(api_key=settings.google_api_key)
+        remote_name = None
+        try:
+            with tempfile.TemporaryDirectory(prefix="reel_") as tmp:
+                ctx.check_lease()
+                ctx.progress("영상 다운로드 중")
+                dl = instagram.download(url, tmp)
+                ctx.check_lease()
+                ctx.progress("Gemini 업로드 중")
+                f = reel_analysis.upload_and_wait(client, dl["path"])
+                remote_name = getattr(f, "name", None)
+
+                # 3) 생성 전 count_tokens 사전 검증
+                ctx.check_lease()
+                ctx.progress("예상 토큰 계산 중")
+                tk = reel_analysis.count_reel_tokens(client, model, f, caption, duration, high_res)
+                limit = settings.max_reel_input_tokens
+                info = {"duration": duration, "tokens": tk["counted"], "guard_tokens": tk["guard"], "limit": limit,
+                        "media_resolution": "high" if high_res else "medium"}
+                print(f"[REEL COUNT] {video_id} model={model} {info}")
+                if dry_run:
+                    return {**info, "dry_run": True, "model": model,
+                            "message": f"예상 입력 토큰 {tk['counted']:,}"
+                                       + (f" (고해상도 보정 {tk['guard']:,})" if high_res else "")
+                                       + f" / 영상 길이 {duration if duration is not None else '?'}초 · 상한 {limit:,} (생성 호출 없음)"}
+                if tk["guard"] > limit:
+                    return {**info, "skipped": "token_limit",
+                            "message": f"예상 토큰 초과로 스킵 ({tk['guard']:,} > {limit:,})"}
+
+                # 4) 생성 (유일한 과금 지점)
+                ctx.check_lease()
+                ctx.progress("AI 분석 중")
+                text, usage = reel_analysis.generate(client, model, f, caption, high_res)
+                title = reel_analysis.parse_title(text)
+                ctx.save({"llm": {"title": title, "category": reel_analysis.REEL_CATEGORY, "analysis": text, "model": model,
+                                  "media_meta": {"source": "instagram", **info, **usage, "audio": dl["has_audio"]}}},
+                         "AI 분석 완료")
+        finally:
+            reel_analysis.delete_file(client, remote_name)
+    llm = ctx.steps["llm"]
+    meta = ctx.steps.get("probe") or {}
+    caption = meta.get("description") or ""
+    uploader = meta.get("uploader")
+    channel_title = f"Instagram · @{uploader}" if uploader else "Instagram"
+    published_at = _reel_iso(meta.get("timestamp"))
+
+    if "saved" not in ctx.steps:
+        ctx.check_lease()
+        with transaction(ctx.db) as conn:
+            cur = conn.execute("""
+                INSERT INTO insights (video_id, video_url, title, transcript, analysis_result, user_id, published_at, category,
+                                      channel_title, model_name, wiki_extracted, media_meta_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+            """, (video_id, url, llm["title"], caption, llm["analysis"], user_id, published_at, llm["category"],
+                  channel_title, llm["model"], json.dumps(llm["media_meta"], ensure_ascii=False)))
+            insight_id = cur.lastrowid
+            conn.execute("INSERT INTO insights_fts(rowid, title, analysis_result, transcript) VALUES (?, ?, ?, ?)",
+                         (insight_id, llm["title"], llm["analysis"], caption))
+            conn.execute("INSERT OR IGNORE INTO read_insights (user_id, insight_id) VALUES (?, ?)", (user_id, insight_id))
+            jobq.checkpoint_in(conn, ctx.job["id"], ctx.worker_id, {"saved": insight_id}, "저장 완료")
+        ctx.steps["saved"] = insight_id
+    insight_id = ctx.steps["saved"]
+
+    warnings = []
+    if "chroma" not in ctx.steps:
+        try:
+            _index_if_present(ctx, insight_id, video_id, llm["title"], llm["analysis"], url, published_at, user_id,
+                              llm["category"])
+            ctx.save({"chroma": True}, "검색 색인 완료")
+        except jobq.LeaseLost:
+            raise
+        except Exception as e:
+            warnings.append(f"chroma: {e}")
+            jobq.enqueue(ctx.db, "index_insight", {"insight_id": insight_id}, user_id=user_id,
+                         dedupe_key=f"index:{insight_id}", max_attempts=5)
+    mm = llm["media_meta"]
+    return {"insight_id": insight_id, "title": llm["title"], "category": llm["category"], "model": llm["model"],
+            "duration": mm.get("duration"), "prompt_tokens": mm.get("prompt_tokens"),
+            "output_tokens": mm.get("output_tokens"), "warnings": warnings}
+
+
+def analysis_resolve(option: str | None) -> str:
+    from backend.services import analysis
+
+    return analysis.resolve_model(option)
 
 
 # ---------------------------------------------------------------- reanalyze
@@ -419,6 +559,7 @@ def handle_refresh_feed(ctx: JobContext) -> dict:
 HANDLERS: dict[str, Callable[[JobContext], dict]] = {
     "refresh_feed": handle_refresh_feed,
     "analyze_video": handle_analyze_video,
+    "analyze_reel": handle_analyze_reel,
     "reanalyze": handle_reanalyze,
     "index_insight": handle_index_insight,
     "delete_index": handle_delete_index,

@@ -24,3 +24,4 @@ pandas==3.1.2
 # --- 레거시 Streamlit (롤백 경로. 전환 안정화 후 제거) ---
 streamlit==1.68.0
 extra-streamlit-components==0.1.81
+yt-dlp==2026.12.12

@@ -85,6 +85,10 @@
 - hidden_videos: v8에서 (video_id, user_id) 복합 UNIQUE로 해소(ADR-019)
 - 새 세션 쿠키는 httpOnly → 병행 운영 중 레거시 UI는 별도 로그인(ADR-014)
 
+## 인스타그램 릴스 분석 (feat/instagram-reel, 2026-12-19)
+- 구현: `services/instagram.py`(정규화·yt-dlp·쿨다운·/share/), `services/reel_analysis.py`(프롬프트·count_tokens·생성), `pipeline.handle_analyze_reel`, 마이그레이션 v9, API(`high_res`/`dry_run`), 프론트 URL 감지·옵션·결과 안내. 설계 근거는 DECISIONS ADR-020, 운영 절차는 README '인스타그램 릴스 분석'.
+- 검증: `backend/tests/test_instagram_reel.py`(mock), `frontend/src/__tests__/instagram.test.ts`·`urlanalysis.test.tsx`. **실제 인스타 다운로드·Gemini 호출은 미검증** — 사용자가 로컬에서 dry-run 1건 → 실제 1건으로 확인 필요.
+- 배포: main 병합·push 전 사용자 승인 필요(main 병합=자동 배포 아님, 수동 deploy 워크플로). 서버에는 `pip install -r requirements.txt`, cookies.txt 배치, env 값 추가 필요. `frontend/dist` 갱신 포함.
 ## 커밋 로그
 - (Step 0) 6a9e7a3 docs: 마이그레이션 문서 및 성능·품질 기준선
 - (Step 1) d684edc perf(db): WAL·인덱스·1회성 스키마 마이그레이션

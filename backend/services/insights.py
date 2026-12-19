@@ -123,7 +123,7 @@ def bucket_counts(db: Path, user_id: int, now: datetime | None = None) -> dict:
 
 def get_insight(db: Path, user_id: int, insight_id: int, include_transcript: bool = False) -> dict | None:
     cols = "*" if include_transcript else \
-        "id, video_id, video_url, title, analysis_result, created_at, user_id, published_at, category, channel_title, model_name, wiki_extracted"
+        "id, video_id, video_url, title, analysis_result, created_at, user_id, published_at, category, channel_title, model_name, wiki_extracted, media_meta_json"
     row = get_conn(db).execute(f"SELECT {cols} FROM insights WHERE id = ? AND user_id = ?",
                                (insight_id, user_id)).fetchone()
     if not row:
@@ -219,7 +219,7 @@ def insights_for_newspaper(db: Path, user_id: int, start: str, end: str) -> list
     """신문 발행 대상: published_at(날짜)이 [start, end]인 항목 (레거시 동일, 최신 저장순)"""
     rows = rows_to_dicts(get_conn(db).execute("""
         SELECT id, title, analysis_result, published_at, category FROM insights
-        WHERE user_id = ? AND published_at IS NOT NULL AND published_at != ''
+        WHERE user_id = ? AND published_at IS NOT NULL AND published_at != '' AND video_id NOT LIKE 'ig:%'
         ORDER BY created_at DESC""", (user_id,)))
     out = []
     for r in rows:
