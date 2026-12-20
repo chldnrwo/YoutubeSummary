@@ -18,7 +18,7 @@ export function csrfToken(): string {
   return m ? decodeURIComponent(m.slice('csrf_token='.length)) : ''
 }
 
-type Opts = { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown; signal?: AbortSignal }
+type Opts = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal }
 
 async function toError(res: Response): Promise<ApiError> {
   let msg = res.statusText || '요청에 실패했습니다.'

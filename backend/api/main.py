@@ -16,7 +16,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend.api.routers import analysis, auth, insights, misc, rag, stocks, wiki
+from backend.api.routers import analysis, auth, insights, market, misc, rag, stocks, wiki
 from backend.api.security import SecurityMiddleware
 from backend.core.bootstrap import bootstrap
 from backend.core.config import Settings, get_settings
@@ -36,7 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.add_middleware(SecurityMiddleware, settings=settings)
     app.add_middleware(GZipMiddleware, minimum_size=1024)
-    for r in (auth, insights, analysis, rag, wiki, stocks, misc):
+    for r in (auth, insights, analysis, rag, wiki, stocks, market, misc):
         app.include_router(r.router)
 
     dist = os.environ.get("FRONTEND_DIST")

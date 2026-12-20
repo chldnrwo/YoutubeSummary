@@ -149,3 +149,13 @@
 - **제외 범위**: 재분석(영상 재다운로드 비용)·신문·위키(금융 로직, 호출 1회 추가)는 릴스에서 제외. 릴스는 `wiki_extracted=1`로 저장해 위키 '대기' 집계에 섞이지 않게 한다. Qwen은 영상 입력이 불가해 거부.
 - **Frozen 영향 없음**: `analysis_core.py`·`transcript_core.py`·retrieval/rag_agent/wiki는 수정하지 않았다. `_embed_and_upsert`(pipeline.py)만 릴스일 때 `Source: Instagram Reel` 접두와 `source=instagram` 메타데이터를 추가하며 YouTube 값은 동일하다.
 - **쿨다운·공유 링크**: 모든 yt-dlp 호출 앞에서 프로세스 내 직렬 쿨다운(기본 5~10초). `/share/` 링크는 인스타 호스트 한정 리다이렉트(최대 4홉)로 shortcode를 푼다.
+
+## ADR-021 통합 자산관리 Phase 1: 시세 수집 엔진 (2026-12-21)
+- **범위**: 시세 수집·저장·평가가·관리자 전용 현황 화면까지. 보유자산·계좌·거래는 Phase 2. **주문 관련 API는 구현하지 않는다**(코드의 KIS 허용 목록에 주문 경로 없음).
+- **마이그레이션 번호 대역**(`migrate()`는 번호 순서와 무관하게 미적용 버전을 모두 적용): 코어 1–9, 10–19 예비, 시세(market) 20–29, 이후 30–. `register()`는 같은 버전에 다른 이름이 오면 `ValueError`로 즉시 실패한다.
+- **스키마 v20**(ADD-only, 7개 테이블): provider·asset_class는 DB에 형식만 CHECK하고 허용 여부는 `PROVIDERS`(코드)가 판정 → 공급원 추가에 스키마 변경 없음. FK는 연결 PRAGMA가 OFF(ADR-005)라 트리거로 강제. 가격은 TEXT(Decimal 검증, 지수·NaN·0 거부).
+- **가격 모델**: price_type(trade/ask/bid/estimate/reference) · session(regular/close/extended/continuous/none) · as_of_basis(source/session_close/observed) 분리. 원천이 체결 시각을 주지 않으면(KIS 실측) `observed`로 저장하고 시각 비교·순서 판단에 쓰지 않으며 화면에 '추정'을 표시한다.
+- **수집 스케줄**: APScheduler가 매분 `calendars.expected_runs`의 예정 슬롯을 once 키(`market:<provider>:<slot>`)로 등록한다. 휴장일·장외에는 슬롯이 없고(장애 판정 제외), 장중 tick은 5분·종가 실행은 2시간 안에서만 따라잡는다. 수집은 전용 market 슬롯 1개에서 직렬 실행하고 영상 분석·주식 슬롯은 market 작업을 가져가지 않는다. 쓰기는 job 리스 확인과 같은 트랜잭션(펜싱).
+- **호출 한도**: SQLite 기반 프로세스 간 공유 리미터를 전송 직전에 획득(재시도도 재획득, 429·EGW00201은 모든 프로세스에 벌칙). KIS 실연동에서 신규 키가 0.1초 간격에 EGW00201을 받아 0.5초로 조정했다.
+- **KIS 보안**: 호스트·`(method,path)→tr_id` 허용 목록, 리다이렉트 금지, `trust_env=False`. 토큰은 파일(`MARKET_STATE_DIR`, FileLock, 65초 발급 간격, 만료 30분 전 갱신). **앱키는 시세 전용 권한이 아니다** → 잔고 0 계좌·허용 목록·키 비노출로 방어. 로그·예외는 비밀값을 마스킹한다.
+- **KREAM**: 자동 수집 보류. 접근 실패 원인은 미확정(curl은 HTTP 500 빈 본문, 브라우저는 정상) — 봇 차단으로 단정하지 않고 우회도 시도하지 않았다.

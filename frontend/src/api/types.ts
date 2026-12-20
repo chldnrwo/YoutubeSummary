@@ -108,3 +108,28 @@ export type SummaryData = {
   items: { id: number; title: string | null; channel_title: string | null; published_at: string | null; text: string }[]
   full_text: string
 }
+
+// ---------------------------------------------------------------- 시세 현황 (관리자 전용, 통합 자산관리 Phase 1)
+export type MarketQuote = {
+  price_type: string; session: string; price: string; currency: string; as_of: string | null; as_of_basis: string
+  fetched_at: string; estimated_time: boolean; stale: boolean; stale_reason: string
+}
+export type MarketSource = {
+  id: number; provider: string; external_id: string; known_provider: boolean; quotes: MarketQuote[]
+  health: { last_attempt_at: string | null; last_success_at: string | null; last_error: string | null; fail_streak: number; collect_failing: boolean }
+}
+export type MarketValuation = {
+  price: string; currency: string; price_type: string; session: string; provider: string; external_id: string
+  as_of: string | null; as_of_basis: string; fetched_at: string; stale: boolean; stale_reason: string
+}
+export type MarketInstrument = {
+  id: number; asset_class: string; name: string; exchange: string | null; country: string | null; currency: string
+  active: boolean; valuation: MarketValuation | null; sources: MarketSource[]
+}
+export type MarketStatus = {
+  providers: { name: string; configured: boolean; sources: number; collect_failing: number }[]
+  unknown_providers: string[]
+  usage: { bucket: string; period: string; cap: number | null; used: number }[]
+  kis_token: { issued: boolean; env?: string; expires_at?: string }
+  calendar_warnings: string[]
+}

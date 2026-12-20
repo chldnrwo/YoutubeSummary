@@ -14,6 +14,7 @@ const loaders = {
   feed: () => import('./pages/Feed'),
   wiki: () => import('./pages/Wiki'),
   stocks: () => import('./pages/Stocks'),
+  market: () => import('./pages/Market'),
   consensus: () => import('./pages/Consensus'),
   newspapers: () => import('./pages/Newspapers'),
   summary: () => import('./pages/Summary'),
@@ -23,6 +24,7 @@ const loaders = {
 const Feed = lazy(loaders.feed)
 const Wiki = lazy(loaders.wiki)
 const Stocks = lazy(loaders.stocks)
+const Market = lazy(loaders.market)
 const Consensus = lazy(loaders.consensus)
 const Newspapers = lazy(loaders.newspapers)
 const Summary = lazy(loaders.summary)
@@ -39,6 +41,7 @@ const MENUS: { to: string; label: string; load?: () => Promise<unknown> }[] = [
   { to: '/summary', label: '📋 요약 데이터', load: loaders.summary },
   { to: '/rag', label: '💬 RAG 챗봇', load: loaders.rag },
 ]
+const ADMIN_MENUS: typeof MENUS = [{ to: '/market', label: '💹 시세 현황', load: loaders.market }]
 
 function PageFallback() {
   return (
@@ -49,7 +52,8 @@ function PageFallback() {
   )
 }
 
-function Shell({ name, image }: { name: string | null; image: string | null }) {
+function Shell({ name, image, isAdmin }: { name: string | null; image: string | null; isAdmin: boolean }) {
+  const menus = isAdmin ? [...MENUS, ...ADMIN_MENUS] : MENUS
   const qc = useQueryClient()
   const navigate = useNavigate()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -66,9 +70,9 @@ function Shell({ name, image }: { name: string | null; image: string | null }) {
       <header className="topbar">
         <button className="icon-btn mobile-only" aria-label="사이드바" onClick={() => setMenuOpen((v) => !v)}>☰</button>
         <NavLink to="/" className="brand">🔍 <span className="brand-text">Insight Pipeline</span></NavLink>
-        <span className="page-name mobile-only ellipsis">{MENUS.find((m) => (m.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(m.to)))?.label.replace(/^\S+\s/, '') ?? ''}</span>
+        <span className="page-name mobile-only ellipsis">{menus.find((m) => (m.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(m.to)))?.label.replace(/^\S+\s/, '') ?? ''}</span>
         <nav className="menus" aria-label="메뉴">
-          {MENUS.map((m) => (
+          {menus.map((m) => (
             <NavLink key={m.to} to={m.to} end={m.to === '/'} onMouseEnter={() => m.load?.()} onFocus={() => m.load?.()}
               className={({ isActive }) => `menu ${isActive ? 'active' : ''}`}>
               {m.label}
@@ -95,7 +99,7 @@ function Shell({ name, image }: { name: string | null; image: string | null }) {
       <div className="backdrop" onClick={() => setMenuOpen(false)} />
       <Sidebar>
         <nav className="drawer-menus" aria-label="모바일 메뉴">
-          {MENUS.map((m) => (
+          {menus.map((m) => (
             <NavLink key={m.to} to={m.to} end={m.to === '/'} className={({ isActive }) => `drawer-menu ${isActive ? 'active' : ''}`}>
               {m.label}
             </NavLink>
@@ -113,6 +117,7 @@ function Shell({ name, image }: { name: string | null; image: string | null }) {
             <Route path="/wiki" element={<Wiki />} />
             <Route path="/wiki/entity/:id" element={<Wiki />} />
             <Route path="/stocks" element={<Stocks />} />
+            {isAdmin && <Route path="/market" element={<Market />} />}
             <Route path="/consensus" element={<Consensus />} />
             <Route path="/newspapers" element={<Newspapers />} />
             <Route path="/summary" element={<Summary />} />
@@ -136,7 +141,7 @@ export default function App() {
   const authed = !!me.data?.authenticated && !!me.data.user
   return (
     <JobsProvider enabled={authed}>
-      {authed ? <Shell name={me.data!.user!.name} image={me.data!.user!.profile_image} /> : <Login devLogin={!!me.data?.dev_login} />}
+      {authed ? <Shell name={me.data!.user!.name} image={me.data!.user!.profile_image} isAdmin={!!me.data!.user!.is_admin} /> : <Login devLogin={!!me.data?.dev_login} />}
     </JobsProvider>
   )
 }

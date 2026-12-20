@@ -36,16 +36,19 @@ POLL_IDLE_S = 1.0
 SHUTDOWN_GRACE_S = float(os.environ.get("WORKER_SHUTDOWN_GRACE_S", "120"))
 STOCK_TYPES = ["fetch_stock", "scheduled_stock_fetch"]
 STOCK_SLOTS = 1
+MARKET_TYPES = ["market_collect"]   # 시세 수집은 전용 슬롯 1개에서 직렬 실행 (영상 분석·주식 슬롯과 분리)
+MARKET_SLOTS = 1
 STOCK_RUN_HOUR = 18
 
 
 class Worker:
     def __init__(self, settings: Settings, concurrency: int = 3, worker_tag: str | None = None,
-                 stock_slots: int = STOCK_SLOTS):
+                 stock_slots: int = STOCK_SLOTS, market_slots: int = MARKET_SLOTS):
         self.settings = settings
         self.concurrency = concurrency
         self.stock_slots = stock_slots
-        self.general_types = [t for t in HANDLERS if t not in STOCK_TYPES]
+        self.market_slots = market_slots
+        self.general_types = [t for t in HANDLERS if t not in STOCK_TYPES and t not in MARKET_TYPES]
         self.tag = worker_tag or f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:6]}"
         self.stop = threading.Event()
         self.threads: list[threading.Thread] = []
@@ -129,6 +132,15 @@ class Worker:
             return None
         return self.enqueue_daily_stock_fetch(now)
 
+    def enqueue_market_due(self) -> int:
+        from backend.market import runner
+
+        try:
+            return runner.enqueue_due(self.settings.db_path)
+        except Exception:
+            log.exception("시세 수집 일정 등록 실패")
+            return 0
+
     def purge_old_jobs(self) -> int:
         n = jobq.purge(self.settings.db_path)
         if n:
@@ -146,6 +158,9 @@ class Worker:
         # 18:00에 프로세스가 멈춰 있었던 경우를 위한 보정 (시작 시 1회 + 매시간, 멱등)
         sched.add_job(self.recover_missed_stock_fetch, IntervalTrigger(hours=1), id='stock_recover',
                       replace_existing=True, coalesce=True, next_run_time=datetime.now())
+        # 시세: 매분 예정 슬롯을 once 키로 등록 (시작 시 즉시 1회 = 놓친 종가 실행 따라잡기, 휴장일엔 슬롯 없음)
+        sched.add_job(self.enqueue_market_due, IntervalTrigger(minutes=1), id='market_due', replace_existing=True,
+                      coalesce=True, max_instances=1, next_run_time=datetime.now())
         sched.add_job(self.purge_old_jobs, CronTrigger(hour=3, minute=30), id='jobs_purge', replace_existing=True,
                       coalesce=True, next_run_time=datetime.now())
         sched.start()
@@ -155,6 +170,7 @@ class Worker:
     def start(self) -> None:
         slots = [(f"g{i}", self.general_types) for i in range(self.concurrency)]
         slots += [(f"s{i}", STOCK_TYPES) for i in range(self.stock_slots)]
+        slots += [(f"m{i}", MARKET_TYPES) for i in range(self.market_slots)]
         for name, types in slots:
             t = threading.Thread(target=self._loop, args=(name, types), name=f"worker-{name}", daemon=True)
             t.start()

@@ -550,6 +550,13 @@ def handle_scheduled_stock_fetch(ctx: JobContext) -> dict:
     return {"stocks": len(done)}
 
 
+# ---------------------------------------------------------------- 시세 수집 (통합 자산관리 Phase 1)
+def handle_market_collect(ctx: JobContext) -> dict:
+    from backend.market import runner
+
+    return runner.run_job(ctx)
+
+
 # ---------------------------------------------------------------- 구독 피드
 def handle_refresh_feed(ctx: JobContext) -> dict:
     from backend.services import auth, feed, youtube
@@ -572,4 +579,5 @@ HANDLERS: dict[str, Callable[[JobContext], dict]] = {
     "generate_newspaper": handle_generate_newspaper,
     "fetch_stock": handle_fetch_stock,
     "scheduled_stock_fetch": handle_scheduled_stock_fetch,
+    "market_collect": handle_market_collect,
 }
