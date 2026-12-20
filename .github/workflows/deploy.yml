@@ -90,7 +90,12 @@ jobs:
               # 레거시(Streamlit)와 신규 스택을 동시에 실행하지 않음 (RUNBOOK 0절, ADR-019)
               if systemctl is-active --quiet insight-pipeline.service; then echo "레거시가 실행 중입니다. RUNBOOK 4절 최초 전환을 먼저 수행하세요."; exit 1; fi
               sudo systemctl restart insight-worker.service insight-api.service
-              sleep 3 && curl -fsS http://127.0.0.1:8000/api/health
+              # API 기동(마이그레이션 포함)에 수 초~수십 초가 걸리므로 최대 60초까지 재시도한다
+              for i in $(seq 1 30); do
+                if curl -fsS http://127.0.0.1:8000/api/health; then echo; exit 0; fi
+                sleep 2
+              done
+              echo "API가 60초 안에 응답하지 않았습니다."; sudo journalctl -u insight-api -n 30 --no-pager; exit 1
             else
               sudo systemctl restart insight-pipeline.service
               sudo systemctl status insight-pipeline.service --no-pager
