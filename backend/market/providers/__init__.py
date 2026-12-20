@@ -7,9 +7,11 @@ from __future__ import annotations
 
 from types import ModuleType
 
-from backend.market.providers import frankfurter, upbit
+from backend.market.providers import frankfurter, kis_kr, kis_overseas, upbit
 
 PROVIDERS: dict[str, ModuleType] = {
     upbit.NAME: upbit,
     frankfurter.NAME: frankfurter,
+    kis_kr.NAME: kis_kr,
+    kis_overseas.NAME: kis_overseas,
 }
