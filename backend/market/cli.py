@@ -4,6 +4,7 @@
     python -m backend.market.cli check kis --live       # KIS 실연동 확인 (국내 1·ETF 1·미국 1)
     python -m backend.market.cli check upbit --live
     python -m backend.market.cli check frankfurter --live
+    python -m backend.market.cli check cardmochi --live  # 월 호출 1회·세트 읽기 1회 소모
 
 check 전용 DB는 MARKET_STATE_DIR/cli_check.db 이며 운영 DB를 건드리지 않는다.
 KIS 인증정보가 필요한 check는 사용자가 자기 터미널에서 직접 실행한다(AI 세션에 키를 넘기지 않기 위해).
@@ -85,6 +86,39 @@ def check_simple(name: str) -> int:
     return 0 if s.ok else 1
 
 
+def check_cardmochi() -> int:
+    """/meta 1회 + /sealed 1회(월 호출 1회·세트 읽기 1회 소모). 키는 출력하지 않는다."""
+    import collections
+    import os
+
+    from backend.market import http, ratelimit
+    from backend.market.providers import cardmochi
+    if not os.environ.get("CARDMOCHI_API_KEY"):
+        print("CARDMOCHI_API_KEY 환경변수가 설정되어 있지 않습니다 (값은 이 터미널에서만 설정하세요).")
+        return 2
+    db = _db()
+    try:
+        print("published:", cardmochi._published(db))
+        res = http.request_json("GET", cardmochi.BASE + "/sealed", db=db, hosts=cardmochi.HOSTS, bucket=ratelimit.CARDMOCHI,
+                                also=(ratelimit.CARDMOCHI_SET,), check=cardmochi._check, params={"game": "pokemon"},
+                                headers={"Authorization": f"Bearer {os.environ['CARDMOCHI_API_KEY']}"})
+        items = res.data.get("data") or []
+        print(f"상품 수: {len(items)}  sealedKind: {dict(collections.Counter(i.get('sealedKind') for i in items))}")
+        print(f"language 값: {dict(collections.Counter(str(i.get('language')) for i in items))}")
+        with_jp = [i for i in items if (i.get('price') or {}).get('jp')]
+        print(f"일본 가격 있는 상품: {len(with_jp)}")
+        for i in with_jp[:8]:
+            jp = i["price"]["jp"]
+            print(f"  {i.get('id')} | {(i.get('name') or {}).get('ja')} | {i.get('sealedKind')} | {jp.get('value')} {jp.get('currency')} | {jp.get('confidence')} | {jp.get('date')}")
+        print("응답 헤더 한도:", {k: v for k, v in res.headers.items() if k.lower().startswith("x-ratelimit")})
+        print("RESULT: OK")
+        return 0
+    except Exception as e:
+        print(f"  실패: {type(e).__name__}: {mask(e)}")
+        print("RESULT: FAIL")
+        return 1
+
+
 def status() -> int:
     for var in ("KIS_APP_KEY", "KIS_APP_SECRET", "KIS_ENV", "CARDMOCHI_API_KEY", "MARKET_STATE_DIR"):
         v = os.environ.get(var)
@@ -97,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status")
     c = sub.add_parser("check")
-    c.add_argument("provider", choices=["kis", "upbit", "frankfurter"])
+    c.add_argument("provider", choices=["kis", "upbit", "frankfurter", "cardmochi"])
     c.add_argument("--live", action="store_true", help="실제 네트워크 호출 (없으면 호출하지 않음)")
     a = ap.parse_args(argv)
     if a.cmd == "status":
@@ -105,7 +139,9 @@ def main(argv: list[str] | None = None) -> int:
     if not a.live:
         print("--live 없이 실행하면 네트워크 호출을 하지 않습니다. 실연동 확인은 --live를 붙이세요.")
         return 0
-    return check_kis() if a.provider == "kis" else check_simple(a.provider)
+    if a.provider == "kis":
+        return check_kis()
+    return check_cardmochi() if a.provider == "cardmochi" else check_simple(a.provider)
 
 
 if __name__ == "__main__":

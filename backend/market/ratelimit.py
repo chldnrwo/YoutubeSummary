@@ -32,6 +32,7 @@ KIS_TOKEN = Bucket("kis_token", 65.0)       # 발급 1분 1회 + 여유
 UPBIT = Bucket("upbit", 0.125)              # 10건/초 한도 안
 FRANKFURTER = Bucket("frankfurter", 1.0, 500)
 CARDMOCHI = Bucket("cardmochi", 6.5, 150)   # 무료: 분 10건·일 200건 → 일 150건으로 여유
+CARDMOCHI_META = Bucket("cardmochi_meta", 2.0)   # /meta는 키·사용량 불필요 — 예의상 간격만
 CARDMOCHI_SET = Bucket("cardmochi_set", 0.0, 40, "month")   # 세트 읽기 월 50건 중 40건
 
 
