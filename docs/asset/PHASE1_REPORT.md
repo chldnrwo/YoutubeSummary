@@ -4,7 +4,7 @@
 
 ## 1. 현황 분석
 - 기반: FastAPI + SQLite(WAL) + 영속 작업 큐 Worker + React. 큐의 `enqueue(dedupe_key, once)`·리스·펜싱, Worker 슬롯 분리, `register()/migrate()`, `admin_user`를 그대로 재사용했다. 신규 의존성 없음.
-- 발견한 충돌: 코어 v9(`insights.media_meta_json`)가 이미 있는데 미추적 `docs/monitoring/DESIGN.md`가 v9·v10을 계획한다. 이전에는 `register()`가 같은 번호를 조용히 무시해 모니터링 v9가 **누락**될 뻔했다. 지금은 `ValueError`로 즉시 실패하고, 번호 대역을 ADR-021로 예약했다(코어 1–9, 모니터링 10–19, 시세 20–29). **모니터링 설계는 v10·v11로 옮겨야 한다**(사용자 문서라 수정하지 않았다).
+- 발견한 결함: `register()`가 같은 번호를 조용히 무시해, 번호가 겹치는 마이그레이션이 **누락**될 수 있었다. 지금은 `ValueError`로 즉시 실패하고, 번호 대역을 ADR-021로 예약했다(코어 1–9, 10–19 예비, 시세 20–29). 겹쳐 있던 모니터링 설계는 폐기되어 이전할 필요가 없다.
 
 ## 2. 구조
 `backend/market/`(models·redact·calendars·ratelimit·http·store·engine·valuation·kis_token·runner·cli, `providers/` 6종) + `api/routers/market.py`(관리자 전용) + `frontend/src/pages/Market.tsx`. 상세는 ADR-021.
@@ -46,9 +46,8 @@ LLM 호출은 없다.
 2. KIS 앱키는 **조회 전용 권한이 아니다**(주문도 가능). 잔고 0 계좌 + 코드 허용 목록 + 키 비노출로 방어하며, 유출이 의심되면 즉시 재발급한다.
 3. 개발 PC 정리(실연동 때 쓴 환경변수·임시 인터프리터): 
    `Remove-Item Env:KIS_APP_KEY, Env:KIS_APP_SECRET, Env:KIS_ENV, Env:PYTHONPATH, Env:CARDMOCHI_API_KEY -ErrorAction SilentlyContinue` 후 `data\py312`·`data\market_state`를 삭제해도 된다(둘 다 gitignore 대상).
-4. 모니터링 설계의 마이그레이션 번호를 v10·v11로 이동.
-5. (미국 종가 확정용) 평일 폐장 직후와 1~2시간 뒤에 `check kis --live`를 돌려 `last`가 바뀌는지 확인.
-6. main 병합·배포는 별도 승인 후에만 진행한다.
+4. (미국 종가 확정용) 평일 폐장 직후와 1~2시간 뒤에 `check kis --live`를 돌려 `last`가 바뀌는지 확인.
+5. main 병합·배포는 별도 승인 후에만 진행한다.
 
 ## 7. 유지보수 리스크
 - **휴장일 목록**(KRX·NYSE 2026–2027 정적)은 연 1회 갱신해야 한다. 범위를 벗어나면 `/status`와 화면에 경고가 뜬다. KRX 세션 시간 09:00–15:30은 공식 확인 전.

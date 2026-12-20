@@ -152,7 +152,7 @@
 
 ## ADR-021 통합 자산관리 Phase 1: 시세 수집 엔진 (2026-12-21)
 - **범위**: 시세 수집·저장·평가가·관리자 전용 현황 화면까지. 보유자산·계좌·거래는 Phase 2. **주문 관련 API는 구현하지 않는다**(코드의 KIS 허용 목록에 주문 경로 없음).
-- **마이그레이션 번호 대역**(`migrate()`는 번호 순서와 무관하게 미적용 버전을 모두 적용): 코어 1–9, 모니터링 10–19, 시세(market) 20–29, 이후 30–. `register()`는 같은 버전에 다른 이름이 오면 `ValueError`로 즉시 실패한다. 미추적 `docs/monitoring/DESIGN.md`가 계획한 v9·v10은 코어 v9(`insights.media_meta_json`)와 충돌하므로 v10·v11로 옮겨야 한다.
+- **마이그레이션 번호 대역**(`migrate()`는 번호 순서와 무관하게 미적용 버전을 모두 적용): 코어 1–9, 10–19 예비, 시세(market) 20–29, 이후 30–. `register()`는 같은 버전에 다른 이름이 오면 `ValueError`로 즉시 실패한다.
 - **스키마 v20**(ADD-only, 7개 테이블): provider·asset_class는 DB에 형식만 CHECK하고 허용 여부는 `PROVIDERS`(코드)가 판정 → 공급원 추가에 스키마 변경 없음. FK는 연결 PRAGMA가 OFF(ADR-005)라 트리거로 강제. 가격은 TEXT(Decimal 검증, 지수·NaN·0 거부).
 - **가격 모델**: price_type(trade/ask/bid/estimate/reference) · session(regular/close/extended/continuous/none) · as_of_basis(source/session_close/observed) 분리. 원천이 체결 시각을 주지 않으면(KIS 실측) `observed`로 저장하고 시각 비교·순서 판단에 쓰지 않으며 화면에 '추정'을 표시한다.
 - **수집 스케줄**: APScheduler가 매분 `calendars.expected_runs`의 예정 슬롯을 once 키(`market:<provider>:<slot>`)로 등록한다. 휴장일·장외에는 슬롯이 없고(장애 판정 제외), 장중 tick은 5분·종가 실행은 2시간 안에서만 따라잡는다. 수집은 전용 market 슬롯 1개에서 직렬 실행하고 영상 분석·주식 슬롯은 market 작업을 가져가지 않는다. 쓰기는 job 리스 확인과 같은 트랜잭션(펜싱).
