@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { useMarketInstruments, useMarketStatus } from '../api/hooks'
 import type { MarketInstrument, MarketQuote } from '../api/types'
+import { ManualQuoteForm, RegisterPanel } from '../components/MarketRegister'
 import { useToast } from '../lib/jobs'
 
 const TYPE_LABEL: Record<string, string> = { trade: '체결가', ask: '판매 호가', bid: '구매 호가', estimate: '추정가', reference: '기준환율' }
@@ -28,6 +29,17 @@ export function QuoteTime({ q }: { q: Pick<MarketQuote, 'as_of' | 'as_of_basis' 
 }
 
 function Row({ inst }: { inst: MarketInstrument }) {
+  const qc = useQueryClient()
+  const { toast } = useToast()
+  const manualSrc = inst.sources.find((s) => s.provider === 'manual')
+  async function toggle() {
+    try {
+      await api(`/api/market/instruments/${inst.id}`, { method: 'PATCH', body: { active: !inst.active } })
+      qc.invalidateQueries({ queryKey: ['market'] })
+    } catch (e) {
+      toast({ kind: 'error', text: (e as Error).message })
+    }
+  }
   const v = inst.valuation
   const failing = inst.sources.some((s) => s.health.collect_failing)
   return (
@@ -47,6 +59,10 @@ function Row({ inst }: { inst: MarketInstrument }) {
         {v?.stale && <span className="chip" title={v.stale_reason}>⏳ 오래됨</span>}
         {failing && <span className="chip" title="예정된 수집에서 성공이 없거나 연속 실패 중입니다">⚠️ 수집 실패</span>}
         {inst.sources.some((s) => !s.known_provider) && <span className="chip">❓ 알 수 없는 공급원</span>}
+      </td>
+      <td>
+        {manualSrc && inst.active && <ManualQuoteForm sourceId={manualSrc.id} name={inst.name} />}
+        <button className="btn" title={inst.active ? '수집 대상에서 제외' : '다시 수집'} onClick={toggle}>{inst.active ? '⏸ 중지' : '▶ 재개'}</button>
       </td>
     </tr>
   )
@@ -113,13 +129,14 @@ export default function Market() {
 
       <section>
         <h2>상품별 최신 시세</h2>
+        <RegisterPanel />
         {inst.isLoading && <div className="skeleton-block" />}
         {inst.error && <p className="error-text">{(inst.error as Error).message}</p>}
         {inst.data && !inst.data.items.length && <p className="muted">📭 등록된 상품이 없습니다.</p>}
         {!!inst.data?.items.length && (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>상품</th><th>평가가</th><th>종류</th><th>기준 시각</th><th>공급원</th><th>상태</th></tr></thead>
+              <thead><tr><th>상품</th><th>평가가</th><th>종류</th><th>기준 시각</th><th>공급원</th><th>상태</th><th /></tr></thead>
               <tbody>{inst.data.items.map((i) => <Row key={i.id} inst={i} />)}</tbody>
             </table>
           </div>

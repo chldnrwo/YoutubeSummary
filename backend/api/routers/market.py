@@ -100,6 +100,12 @@ def instrument_history(instrument_id: int, days: int = Query(90, ge=1, le=3650),
 async def search(provider: str, q: str = Query(min_length=1, max_length=60),
                  settings: Settings = Depends(get_app_settings)):
     mod = _provider(provider)
+    if provider == "kis_kr":      # 국내 종목 검색은 기존 KRX 목록(프로세스 캐시)을 재사용한다
+        from backend.services.market_fetch_core import search_stocks
+
+        rows = await run_in_threadpool(search_stocks, q.strip(), 20)
+        return {"items": [{"external_id": r["symbol"], "name": r["name"], "currency": "KRW", "asset_class": "KR_STOCK",
+                           "exchange": "XKRX", "country": "KR"} for r in rows]}
     try:
         found = await run_in_threadpool(mod.search, q, settings.db_path)
     except _USER_ERRORS as e:
@@ -242,3 +248,63 @@ def collect(body: CollectIn, settings: Settings = Depends(get_app_settings)):
         raise HTTPException(409, "공급원 인증정보가 설정되어 있지 않습니다.")
     job_id, created = runner.enqueue_manual(settings.db_path, body.provider)
     return {"job_id": job_id, "created": created}
+
+
+# 공급원별 기본값 (검색·확인 결과가 없거나 인증정보가 없을 때 사용)
+_DEFAULTS = {
+    "kis_kr": {"asset_class": "KR_STOCK", "currency": "KRW", "exchange": "XKRX", "country": "KR"},
+    "kis_overseas": {"asset_class": "US_STOCK", "currency": "USD", "exchange": "XNAS", "country": "US"},
+    "upbit": {"asset_class": "CRYPTO", "currency": "KRW"},
+    "frankfurter": {"asset_class": "FX"},
+    "cardmochi": {"asset_class": "CARD_BOX", "currency": "JPY"},
+    "manual": {"asset_class": "CARD_BOX", "currency": "KRW"},
+}
+
+
+class RegisterIn(BaseModel):
+    provider: str = Field(min_length=1, max_length=32)
+    external_id: str = Field(min_length=1, max_length=200)
+    name: str | None = Field(default=None, max_length=200)
+    asset_class: str | None = Field(default=None, max_length=20)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    exchange: str | None = None
+    country: str | None = None
+
+
+@router.post("/register")
+async def register(body: RegisterIn, settings: Settings = Depends(get_app_settings)):
+    """상품과 공급원을 한 번에 등록한다. 공급원이 확인해 주면 그 값을, 아니면 기본값을 쓰고 입력값이 우선한다."""
+    mod = _provider(body.provider)
+    db = settings.db_path
+    if any(r.provider == body.provider and r.external_id == body.external_id
+           for r in store.load_sources(db, active_only=False)):
+        raise HTTPException(409, "이미 등록된 상품입니다.")
+    info: dict[str, Any] = dict(_DEFAULTS.get(body.provider, {}))
+    validate = getattr(mod, "validate", None)
+    if validate is not None and body.provider != "cardmochi" and mod.is_configured():
+        try:
+            p = await run_in_threadpool(validate, body.external_id, db)
+        except _USER_ERRORS as e:
+            raise HTTPException(422, str(e)) from e
+        except Exception as e:
+            raise HTTPException(502, f"공급원 확인 실패: {type(e).__name__}") from e
+        info.update({k: v for k, v in {"name": p.name, "asset_class": p.asset_class, "currency": p.currency,
+                                       "exchange": p.exchange, "country": p.country}.items() if v})
+    elif body.provider == "frankfurter":
+        info["currency"] = body.external_id.partition("/")[2] or None
+    info.update({k: v for k, v in body.model_dump(exclude={"provider", "external_id"}).items() if v})
+    info.setdefault("name", body.external_id)
+    if not info.get("currency"):
+        raise HTTPException(422, "통화를 입력해 주세요.")
+    try:
+        iid = await run_in_threadpool(lambda: store.create_instrument(
+            db, asset_class=info["asset_class"], name=info["name"], currency=info["currency"],
+            exchange=info.get("exchange"), country=info.get("country")))
+    except _USER_ERRORS as e:
+        raise HTTPException(422, str(e)) from e
+    try:
+        sid = await run_in_threadpool(store.add_source, db, iid, body.provider, body.external_id, {})
+    except _USER_ERRORS as e:
+        store.set_instrument_active(db, iid, False)      # 고아 상품이 남지 않게 비활성화
+        raise HTTPException(422, str(e)) from e
+    return {"instrument_id": iid, "source_id": sid}
