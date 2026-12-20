@@ -26,7 +26,7 @@ class Bucket:
     period: str = "day"             # 'day' | 'month' (UTC 기준)
 
 
-KIS_REST_REAL = Bucket("kis_rest", 0.1)     # 실전 비공식 한도 약 20건/초의 절반
+KIS_REST_REAL = Bucket("kis_rest", 0.5)     # 실연동에서 신규 키가 0.1초 간격에 EGW00201을 받아 보수적으로 2건/초
 KIS_REST_MOCK = Bucket("kis_rest", 1.0)
 KIS_TOKEN = Bucket("kis_token", 65.0)       # 발급 1분 1회 + 여유
 UPBIT = Bucket("upbit", 0.125)              # 10건/초 한도 안
