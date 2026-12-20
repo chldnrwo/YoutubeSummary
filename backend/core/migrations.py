@@ -125,9 +125,14 @@ def applied_versions(conn: sqlite3.Connection) -> set[int]:
 
 
 def register(version: int, name: str, fn: Callable[[sqlite3.Connection], None]) -> None:
-    """다른 모듈(작업 큐 등)이 마이그레이션을 추가할 때 사용"""
-    if any(v == version for v, _, _ in MIGRATIONS):
-        return
+    """다른 모듈(작업 큐 등)이 마이그레이션을 추가할 때 사용.
+    같은 번호·같은 이름의 재등록(모듈 중복 import)은 무시하고, 같은 번호에 다른 이름이면 즉시 실패시킨다.
+    (조용히 무시하면 두 기능이 번호를 나눠 쓸 때 한쪽 마이그레이션이 누락됨 — 번호 대역은 DECISIONS.md ADR-020)"""
+    for v, n, _ in MIGRATIONS:
+        if v == version:
+            if n != name:
+                raise ValueError(f"마이그레이션 v{version} 번호 충돌: 이미 '{n}'이(가) 사용 중입니다 (등록 시도: '{name}')")
+            return
     MIGRATIONS.append((version, name, fn))
     MIGRATIONS.sort(key=lambda m: m[0])
 
@@ -137,6 +142,7 @@ def migrate(db_path: Path | str, verbose: bool = False) -> list[int]:
     # 다른 모듈이 정의한 마이그레이션 등록 (import 시 register 호출)
     import backend.services.auth  # noqa: F401
     import backend.services.jobs  # noqa: F401
+    import backend.market.store  # noqa: F401  (v20~: 자산관리 시세, ADR-020)
 
     conn = connect(db_path, row_factory=False)
     try:

@@ -65,7 +65,9 @@ def test_migration_preserves_data_and_is_idempotent(prod_copy_pristine, prod_cop
     after = _fingerprint(prod_copy_migrated, columns=_columns(prod_copy_pristine))  # 기존 컬럼 값 불변
     assert {t: after[t] for t in before} == before  # 기존 테이블 데이터 불변
     added = set(after) - set(before)
-    assert added <= {"jobs", "feed_cache"} and all(after[t][0] == 0 for t in added)  # 추가는 빈 신규 테이블만 (ADD-only)
+    market_tables = {"market_instruments", "market_sources", "market_quotes_latest", "market_quotes_daily",
+                     "market_source_health", "market_rate_limits", "market_usage_daily"}  # v20 (ADR-020)
+    assert added <= {"jobs", "feed_cache"} | market_tables and all(after[t][0] == 0 for t in added)  # 추가는 빈 신규 테이블만 (ADD-only)
     assert migrate(prod_copy_migrated) == []  # 재실행 시 적용 없음
     conn = sqlite3.connect(prod_copy_migrated)
     assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
