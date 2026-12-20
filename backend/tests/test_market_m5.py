@@ -213,3 +213,28 @@ def test_api_collect_status_and_unknown_provider(synth_db, tmp_path, monkeypatch
         assert "access_token" not in str(st) and set(st["kis_token"]) <= {"issued", "env", "expires_at"}
         assert api.get("/api/market/fx?date=2026-12-19").status_code == 200
         assert api.get("/api/market/fx?date=bad").status_code == 422
+
+
+def test_api_register_one_step(synth_db, tmp_path, monkeypatch):
+    monkeypatch.setitem(PROVIDERS, "fakeq", _fake_provider())
+    import backend.services.market_fetch_core as core
+    monkeypatch.setattr(core, "search_stocks", lambda q, limit=0: [{"symbol": "005930", "name": "삼성전자"}])
+    with _api(synth_db, tmp_path, "UC1") as client:
+        api = Api(client).login()
+        r = api.get("/api/market/search?provider=kis_kr&q=삼성").json()["items"]
+        assert r[0]["external_id"] == "005930" and r[0]["exchange"] == "XKRX"
+        # 인증정보가 없는 KIS도 기본값으로 등록된다(검증은 건너뜀). 입력한 이름이 우선
+        ok = api.post("/api/market/register", {"provider": "kis_kr", "external_id": "005930", "name": "삼성전자"})
+        assert ok.status_code == 200
+        assert api.post("/api/market/register", {"provider": "kis_kr", "external_id": "005930"}).status_code == 409
+        fx = api.post("/api/market/register", {"provider": "frankfurter", "external_id": "USD/KRW"})
+        assert fx.status_code == 200
+        bad = api.post("/api/market/register", {"provider": "frankfurter", "external_id": "USDKRW"})
+        assert bad.status_code == 422                                   # 형식 오류: 고아 상품이 남지 않는다
+        man = api.post("/api/market/register", {"provider": "manual", "external_id": "box-9", "name": "한국판 박스"})
+        assert man.status_code == 200
+        items = api.get("/api/market/instruments").json()["items"]
+        names = sorted(i["name"] for i in items if i["active"])
+        assert names == sorted(["USD/KRW", "삼성전자", "한국판 박스"])
+        assert not any(i["name"] == "USDKRW" and i["active"] for i in items)
+        assert api.post("/api/market/register", {"provider": "nope", "external_id": "x"}).status_code == 422
