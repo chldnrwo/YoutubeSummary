@@ -2,7 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteD
 import { api } from './client'
 import type {
   Bucket, ChannelSummary, Claim, ConsensusRow, Counts, EntityDetail, Feed, InsightDetail, InsightPage, Job, Me,
-  ModelOption, Newspaper, Price, RagMessage, RagSession, SearchResult, Stock, StockGroup, StockType, SummaryData,
+  MarketInstrument, MarketStatus, ModelOption, Newspaper, Price, RagMessage, RagSession, SearchResult, Stock, StockGroup, StockType, SummaryData,
   WikiEntity, WikiStats,
 } from './types'
 
@@ -193,3 +193,12 @@ export const useSummary = (days: number, channels: string[], source: SummarySour
 }
 export const useFactsheet = (enabled: boolean) =>
   useQuery({ queryKey: ['factsheet'], enabled, queryFn: () => api<{ content: string }>('/api/settings/factsheet') })
+
+// ---------------------------------------------------------------- 시세 현황 (관리자 전용)
+export const useMarketInstruments = (enabled = true) =>
+  useQuery({ queryKey: ['market', 'instruments'], enabled, refetchInterval: 60_000,
+    queryFn: () => api<{ items: MarketInstrument[]; attribution: string }>('/api/market/instruments') })
+
+export const useMarketStatus = (enabled = true) =>
+  useQuery({ queryKey: ['market', 'status'], enabled, refetchInterval: 60_000,
+    queryFn: () => api<MarketStatus>('/api/market/status') })
