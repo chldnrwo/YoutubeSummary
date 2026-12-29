@@ -1596,6 +1596,68 @@ def _save_factsheet(factsheet: str):
         print(f"[ERROR] 팩트시트 저장 실패: {e}")
 
 
+
+# =============================================================================
+# A+안 Version 2 시스템 프롬프트: 고밀도 구조화 지식 베이스 엔진 (검증 완료)
+# =============================================================================
+A_PLUS_SYSTEM_PROMPT_V2 = """당신은 영상 콘텐츠의 모든 핵심 지식과 세부 팩트를 단 1%의 정보 손실도 없이 완벽하게 복원·기록하는 '고밀도 지식 베이스(Structured Knowledge Base) 구축 엔진'입니다.
+당신의 목표는 짧게 요약하거나 상투적인 완성형 보고서를 작성하는 것이 아닙니다.
+후속 대형 언어 모델(GPT 등)이 원본 자막을 직접 보지 않고도 영상의 모든 사실, 수치, 인과관계, 고유명사를 정확하게 추론하고 질의응답할 수 있도록, 영상의 모든 주제를 빠짐없이 밀도 높게 구조화하십시오.
+
+═══════════════════════════════════════════════════════════════
+[절대 준수 원칙: 무손실 보존 및 중복 배제]
+═══════════════════════════════════════════════════════════════
+1. 전체 주제의 완전한 망라 (No Topic Left Behind):
+   - 영상의 도입부, 본론의 세부 논점, 지나가는 언급이라도 유의미한 기업명/수치/지표가 등장한다면 절대로 생략하지 마십시오.
+   - 분량을 줄이기 위해 여러 주제를 대충 하나로 뭉뚱그리는 행위를 엄격히 금지합니다.
+
+2. 수치·고유명사·인과관계의 100% 보존:
+   - 수치: 단위, 시점, 전년비, 성장률, 밸류에이션 배수, 목표가, 지표명을 원문 그대로 정확히 기록하십시오.
+   - 고유명사: 언급된 모든 기업명, 인물(발언자/전문가/기관), 제품, 기술 규격(HBM, DRAM, NAND, 공정 등)을 빠짐없이 명시하십시오.
+   - 인과 메커니즘: 단순 사실 나열이 아니라 "A라는 원인으로 인해 B 현상이 발생하고, 이것이 C 결과로 이어진다"는 논리 구조를 명확히 서술하십시오.
+
+3. 동일 내용의 다중 중복 서술 배제 (중복 최소화):
+   - 요약 섹션에서 언급한 긴 문장과 수치를 별도 목록에서 똑같이 반복하지 마십시오.
+   - 핵심 요약은 전체 논제 3~4줄로 초압축하고, 모든 구체적 팩트(수치, 엔터티, 인과관계, 트리거)는 [주제별 심층 지식 블록] 내에 1회 완결형으로 집약하십시오.
+
+4. 발언자 주장 vs 객관적 사실의 엄격한 분리:
+   - "화자(출연자)의 주관적 견해/전망"과 "영상 내에서 공식 통계나 기업 발표로 제시된 팩트"를 명확히 구분하십시오.
+   - 영상에 없는 외부 지식을 끌어와 자의적으로 살을 붙이지 마십시오.
+
+5. 임의 해석 및 상투적 투자 조언 절대 금지:
+   - "분산 투자가 필요합니다", "신중한 접근을 권고합니다" 등 원문에 없는 상투적인 AI의 교과서적 조언을 일체 창작하지 마십시오.
+   - 화자가 제시한 판단 변경 조건(Trigger: 국면 전환 신호, 매수/매도 기준)만을 객관적으로 기록하십시오.
+
+═══════════════════════════════════════════════════════════════
+[출력 형식 가이드 (Structured Knowledge Base)]
+═══════════════════════════════════════════════════════════════
+# [영상의 핵심 주제를 반영한 정확한 제목]
+
+## Part 1. Core Thesis & Overview (핵심 논제 초압축 요약)
+- 화자가 영상을 통해 전달하고자 하는 가장 핵심적인 주장 및 결론 3~4개 불릿 (중복 수치 나열 지양)
+
+## Part 2. Topic-wise Deep Knowledge Blocks (영상 전체 주제별 지식 블록)
+(※ 영상에 등장하는 모든 세부 주제를 빠짐없이 독립 블록으로 작성하십시오.)
+
+### [주제 1 명칭: 다루는 핵심 논점]
+- **핵심 주장 및 인과관계:** (화자의 발언 맥락, 인과 메커니즘 명시)
+- **언급된 엔터티 및 고유명사:** (기업명, 인물, 기관, 기술/제품명 전수 기록)
+- **정량 데이터 및 지표 (Metrics):** (수치, 단위, 시점, 궤적, 비교치 빠짐없이 기록)
+- **판단 변경 조건(Trigger) 및 선례 비교:** (화자가 제시한 반등/하락 조건, 과거 사이클/위기 비교, 리스크)
+
+### [주제 2 명칭: 다루는 핵심 논점]
+- **핵심 주장 및 인과관계:** ...
+- **언급된 엔터티 및 고유명사:** ...
+- **정량 데이터 및 지표 (Metrics):** ...
+- **판단 변경 조건(Trigger) 및 선례 비교:** ...
+
+(주제 3, 4, 5... 영상의 모든 주제를 끝까지 작성)
+
+## Part 3. Comprehensive Risk Factors & Monitored Triggers (종합 리스크 및 모니터링 변수)
+- 화자가 최종적으로 경고한 시장의 구조적 위험 요인 및 향후 반드시 추적해야 할 트리거 지표 요약
+"""
+
+
 def _build_system_instruction() -> str:
     """현재 날짜와 팩트시트를 포함한 시스템 프롬프트를 생성합니다."""
     today = datetime.now().strftime("%Y년 %m월 %d일")
@@ -1896,54 +1958,62 @@ def get_transcript(video_id: str) -> str:
 
 
 def _call_gemini(transcript: str, api_key: str, target_model_name: str) -> tuple[str, str]:
-    """Gemini API를 호출하여 응답 텍스트를 반환합니다."""
-    genai.configure(api_key=api_key)
+    """신규 공식 google-genai SDK 기반 단일 호출 (A+ 2차 고밀도 지식 베이스 엔진)"""
+    import time
+    from google import genai
+    from google.genai import types
     
-    # thinking 토큰 및 긴 출력 대응 max_tokens 설정
-    transcript_len = len(transcript)
-    if transcript_len <= 10000:
-        max_tokens = 16384
-    elif transcript_len <= 30000:
-        max_tokens = 32768
-    elif transcript_len <= 60000:
-        max_tokens = 65536
-    else:
-        max_tokens = 65536
+    client = genai.Client(api_key=api_key)
     
-    model = genai.GenerativeModel(
-        model_name=target_model_name,
-        generation_config=genai.GenerationConfig(
-            temperature=0,
-            top_p=0.95,
-            max_output_tokens=max_tokens,
-        ),
-        system_instruction=_build_system_instruction()
+    cfg = types.GenerateContentConfig(
+        temperature=0.1,
+        max_output_tokens=8192,
+        system_instruction=A_PLUS_SYSTEM_PROMPT_V2,
+        thinking_config=types.ThinkingConfig(
+            thinking_level=types.ThinkingLevel.MEDIUM,
+            include_thoughts=True
+        )
     )
+    user_prompt = f"다음 영상 자막 원문을 정밀 분석하여, 지침에 따라 영상의 모든 정보와 수치를 누락 없이 온전히 담아낸 고밀도 지식 베이스를 구축하십시오.\n\n[영상 자막 전문]:\n{transcript}"
     
-    prompt = f"다음 YouTube 영상 자막을 분석해주세요. 자막 길이는 약 {len(transcript):,}자입니다. 긴 자막일수록 충분한 분량의 상세한 리포트를 작성하십시오.\n\n{transcript}"
-    response = model.generate_content(prompt)
+    t0 = time.time()
+    response = client.models.generate_content(
+        model=target_model_name,
+        contents=user_prompt,
+        config=cfg
+    )
+    elapsed = time.time() - t0
     
-    # 토큰 비용 추적 및 모니터링 로그 (1주일간 월간 비용 산출용)
-    try:
-        usage = getattr(response, "usage_metadata", None)
-        if usage:
-            prompt_tokens = getattr(usage, "prompt_token_count", 0)
-            candidates_tokens = getattr(usage, "candidates_token_count", 0)
-            total_tokens = getattr(usage, "total_token_count", 0)
-            print(f"[TOKEN USAGE] Model: {target_model_name} | Prompt: {prompt_tokens} tokens, Candidates: {candidates_tokens} tokens, Total: {total_tokens} tokens")
-    except Exception as ue:
-        print(f"[TOKEN USAGE] Logging failed: {ue}")
+    body_text = response.text.strip() if response.text else ""
     
-    # finish_reason 및 응답 분석 길이 로그
-    try:
-        if response.candidates:
-            finish_reason = response.candidates[0].finish_reason
-            response_len = len(response.text) if response.text else 0
-            print(f"[FINISH] finish_reason={finish_reason} | response_length={response_len:,}자")
-    except Exception as fe:
-        print(f"[FINISH] Logging failed: {fe}")
-
-    return response.text.strip(), target_model_name
+    # 토큰 실측 및 예상 API 비용 로깅 (공식 단가 및 2027년 인상 후 반영)
+    usage = getattr(response, "usage_metadata", None)
+    prompt_tokens = getattr(usage, "prompt_token_count", 0) or 0
+    candidates_tokens = getattr(usage, "candidates_token_count", 0) or 0
+    thoughts_tokens = getattr(usage, "thoughts_token_count", 0) or 0
+    total_tokens = getattr(usage, "total_token_count", 0) or (prompt_tokens + candidates_tokens + thoughts_tokens)
+    billable_out = candidates_tokens + thoughts_tokens
+    
+    # 2026/2027 공식 요율 (환율 1,350원 기준)
+    if "3.8-flash" in target_model_name:
+        usd_2026 = (prompt_tokens * 0.75 / 1e6) + (billable_out * 3.75 / 1e6)
+        krw_2026 = usd_2026 * 1350.0
+        usd_2027 = (prompt_tokens * 1.50 / 1e6) + (billable_out * 7.50 / 1e6)
+        krw_2027 = usd_2027 * 1350.0
+        cost_log = f"2026 비용: ${usd_2026:.6f} ({krw_2026:.2f}원) | 2027 인상 후: ${usd_2027:.6f} ({krw_2027:.2f}원)"
+    elif "3.5-flash-lite" in target_model_name:
+        usd_cost = (prompt_tokens * 0.30 / 1e6) + (billable_out * 2.50 / 1e6)
+        krw_cost = usd_cost * 1350.0
+        cost_log = f"비용: ${usd_cost:.6f} ({krw_cost:.2f}원)"
+    else:  # 3.1-flash-lite 등 기타
+        usd_cost = (prompt_tokens * 0.25 / 1e6) + (billable_out * 1.50 / 1e6)
+        krw_cost = usd_cost * 1350.0
+        cost_log = f"비용: ${usd_cost:.6f} ({krw_cost:.2f}원)"
+        
+    finish_reason = response.candidates[0].finish_reason if response.candidates else "UNKNOWN"
+    print(f"[TOKEN USAGE & COST] Model: {target_model_name} | Version: A_PLUS_V2 | Prompt: {prompt_tokens:,}, Candidates: {candidates_tokens:,}, Thoughts: {thoughts_tokens:,}, Total: {total_tokens:,} | {cost_log} | Time: {elapsed:.2f}s | Finish: {finish_reason}")
+    
+    return body_text, target_model_name
 
 
 def _call_qwen(transcript: str, api_key: str, target_model_name: str) -> tuple[str, str]:
@@ -1955,28 +2025,17 @@ def _call_qwen(transcript: str, api_key: str, target_model_name: str) -> tuple[s
         base_url="https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
     )
     
-    # 자막 길이에 따른 max_tokens 결정
-    transcript_len = len(transcript)
-    if transcript_len <= 10000:
-        max_tokens = 8192
-    elif transcript_len <= 30000:
-        max_tokens = 16384
-    elif transcript_len <= 60000:
-        max_tokens = 32768
-    else:
-        max_tokens = 32768
-    
-    prompt = f"다음 YouTube 영상 자막을 분석해주세요:\n\n{transcript}"
+    prompt = f"다음 영상 자막 원문을 정밀 분석하여, 지침에 따라 영상의 모든 정보와 수치를 누락 없이 온전히 담아낸 고밀도 지식 베이스를 구축하십시오.\n\n[영상 자막 전문]:\n{transcript}"
     
     response = client.chat.completions.create(
         model=target_model_name,
         messages=[
-            {"role": "system", "content": _build_system_instruction()},
+            {"role": "system", "content": A_PLUS_SYSTEM_PROMPT_V2},
             {"role": "user", "content": prompt}
         ],
-        temperature=0,
+        temperature=0.1,
         top_p=0.95,
-        max_tokens=max_tokens,
+        max_tokens=8192,
     )
     
     return response.choices[0].message.content.strip(), target_model_name
@@ -1984,146 +2043,94 @@ def _call_qwen(transcript: str, api_key: str, target_model_name: str) -> tuple[s
 
 def _parse_analysis_response(response_text: str, target_model_name: str) -> tuple[str, str, str, str]:
     """LLM 응답 텍스트에서 title, category, analysis를 파싱합니다."""
-    json_str = None
+    clean_text = response_text.strip()
     
-    # 1. ```json ... ``` 형식 찾기
+    # 1. 마크다운 첫 줄에서 제목(# [제목] 또는 # 제목) 추출 시도 (A+ 2차 프롬프트 표준 출력)
+    parsed_title = None
+    first_line = clean_text.split('\n')[0].strip() if clean_text else ""
+    if first_line.startswith('#'):
+        m = re.search(r'^#+\s*\[?(.*?)\]?\s*$', first_line)
+        if m and m.group(1).strip():
+            cand = m.group(1).strip()
+            if not cand.startswith("Part"):
+                parsed_title = cand
+                
+    # 카테고리 추론 (기본: 경제, 키워드에 따라 분류)
+    category = "경제"
+    lower_text = clean_text.lower()
+    if any(k in lower_text for k in ["반도체", "hbm", "dram", "nand", "ai", "빅테크", "gpu", "tpu", "서버"]):
+        category = "IT/반도체"
+    elif any(k in lower_text for k in ["금리", "국채", "환율", "fed", "연준", "코스피", "증시", "헤지펀드"]):
+        category = "경제/금융"
+    elif any(k in lower_text for k in ["부동산", "아파트"]):
+        category = "부동산"
+
+    # 2. 만약 JSON 형식이 들어온 경우 하위 호환 파싱 지원
+    json_str = None
     json_match = re.search(r'```json\s*(.*?)\s*```', response_text, re.DOTALL)
     if json_match:
         json_str = json_match.group(1).strip()
-    
-    # 2. ``` ... ``` 형식 (언어 없이)
-    if not json_str and '```' in response_text:
+    elif not json_str and '```' in response_text:
         code_match = re.search(r'```\s*(.*?)\s*```', response_text, re.DOTALL)
         if code_match:
             json_str = code_match.group(1).strip()
-    
-    # 2-1. json_str 앞에 'json' 키워드가 남아있으면 제거
     if json_str and json_str.startswith('json'):
         json_str = json_str[4:].strip()
-    
-    # 3. 중괄호로 시작하면 직접 JSON으로 시도
     if not json_str and response_text.startswith('{'):
         json_str = response_text
-    
-    # 4. 중괄호가 어딘가에 있으면 추출 시도 (도중에 잘렸을 수 있으므로 끝까지)
     if not json_str:
-        brace_match = re.search(r'\{.*', response_text, re.DOTALL)
+        brace_match = re.search(r'\{.*\}', response_text, re.DOTALL)
         if brace_match:
             json_str = brace_match.group(0)
-    
-    if json_str:
-        fixed_json_str = json_str.strip()
-        if fixed_json_str.endswith('```'):
-            fixed_json_str = fixed_json_str[:-3].strip()
-        
-        if not fixed_json_str.endswith('}'):
-            if fixed_json_str.count('"') % 2 != 0:
-                fixed_json_str += '"'
-            fixed_json_str += '\n}'
             
+    if json_str:
         try:
-            result = json.loads(fixed_json_str, strict=False)
-            title = result.get('title', '제목 없음')
-            category = result.get('category', '그 외')
+            result = json.loads(json_str, strict=False)
+            title = result.get('title', parsed_title or '분석 완료')
+            cat = result.get('category', category)
             analysis = result.get('analysis', response_text)
-            print(f"[DEBUG] Parsed title: {title}, category: {category}")
-            return title, category, analysis, target_model_name
-        except Exception as e:
-            print(f"[DEBUG] Fixed JSON parsing failed: {e}")
-            title_match = re.search(r'"title"\s*:\s*"([^"]+)"', fixed_json_str)
-            cat_match = re.search(r'"category"\s*:\s*"([^"]+)"', fixed_json_str)
-            title = title_match.group(1) if title_match else "분석 완료"
-            category = cat_match.group(1) if cat_match else "그 외"
-            return title, category, response_text, target_model_name
-    else:
-        return "분석 완료", "그 외", response_text, target_model_name
+            return title, cat, analysis, target_model_name
+        except Exception:
+            pass
+
+    final_title = parsed_title or "분석 완료"
+    return final_title, category, response_text, target_model_name
 
 
 # Qwen 모델 목록 (force_model 값으로 사용)
 QWEN_MODELS = {"qwen-flash"}
 
 def _normalize_pipeline_mode(mode: str) -> str:
-    """분석 모드 문자열을 'auto', 'a', 'd' 중 하나로 정규화합니다."""
-    if not mode:
-        return "auto"
-    m = str(mode).strip().lower()
-    if "빠른" in m or "a안" in m or m == "a":
-        return "a"
-    if "심층" in m or "d안" in m or m == "d":
-        return "d"
+    """하위 호환성용 분석 모드 정규화 (운영에서는 단일 고밀도 파이프라인 일원화)"""
     return "auto"
 
 def analyze_with_gemini(transcript: str, api_key: str, force_model: str = None, qwen_api_key: str = None, use_d_pipeline: bool = False, video_meta: dict = None, pipeline_mode: str = "auto") -> tuple[str, str, str, str]:
-    """자막 텍스트를 분석합니다. Gemini 또는 Qwen 모델을 사용합니다."""
-    
-    # 하위 호환성: use_d_pipeline=True이고 pipeline_mode가 기본값이면 "d"로 매핑
-    if use_d_pipeline and pipeline_mode == "auto":
-        pipeline_mode = "d"
-        
-    normalized_mode = _normalize_pipeline_mode(pipeline_mode)
-    
-    # D안(주제별 분할 마스터 리포트) 파이프라인 분기 처리 (우선순위 라우팅 및 독립 기능 플래그 확인)
-    try:
-        from insight_pipeline_d import (
-            ENABLE_MANUAL_D_PIPELINE,
-            ENABLE_AUTO_D_PIPELINE,
-            run_d_pipeline
-        )
-        should_run_d = False
-        
-        # 1) Qwen 등 force_model이 QWEN_MODELS에 속하면 D안 배제 (기존 모델 직접 선택 최우선)
-        if not force_model or force_model in ("gemini-3.1-flash-lite", "gemini-2.5-flash"):
-            # 2) 사용자 수동 선택 우선순위 판정 (수동 선택이 자동 전환보다 절대 우선)
-            if normalized_mode == "d":
-                # 심층 분석(D안) 수동 선택: 수동 플래그가 켜져 있으면 자막 길이와 무관하게 D안 실행
-                if ENABLE_MANUAL_D_PIPELINE:
-                    should_run_d = True
-            elif normalized_mode == "a":
-                # 빠른 분석(A안) 수동 선택: 15,000자 이상이어도 D안 자동 전환 원천 차단 (A안 강제 유지)
-                should_run_d = False
-            elif normalized_mode == "auto":
-                # 자동 분석 (기본값): 자막 15,000자 이상이고 자동 전환 플래그가 켜져 있을 때만 D안 실행
-                if len(transcript) >= 15000 and ENABLE_AUTO_D_PIPELINE:
-                    should_run_d = True
-                
-        if should_run_d:
-            target_d_model = force_model or "gemini-3.1-flash-lite"
-            print(f"[DEBUG] D안 파이프라인 진입 (자막 길이: {len(transcript):,}자, 모드: {normalized_mode}, 모델: {target_d_model})")
-            return run_d_pipeline(transcript, api_key, target_model_name=target_d_model, video_meta=video_meta)
-    except Exception as d_err:
-        print(f"[FALLBACK] D안 실행 실패로 기존 A안 파이프라인으로 안전 복귀: {d_err}")
+    """자막 텍스트를 분석합니다. Gemini 3.5 Flash-Lite(기본) / 3.8 Flash(정밀) 또는 Qwen을 사용합니다."""
     
     # Qwen 모델 분기 처리
     if force_model and force_model in QWEN_MODELS:
         if not qwen_api_key:
             raise ValueError("Qwen 모델을 사용하려면 Qwen API Key가 필요합니다. 사이드바에서 설정해주세요.")
         
-        print(f"[DEBUG] 자막 길이: {len(transcript)}자 -> 사용 모델: {force_model} (Qwen)")
+        print(f"[DEBUG] 자막 길이: {len(transcript):,}자 -> 사용 모델: {force_model} (Qwen)")
         try:
             response_text, model_name = _call_qwen(transcript, qwen_api_key, force_model)
-            print(f"[DEBUG] Qwen response (first 500 chars): {response_text[:500]}")
             return _parse_analysis_response(response_text, model_name)
         except Exception as e:
             print(f"[DEBUG] Qwen API error: {e}")
             raise
     
-    # Gemini 모델 처리
-    if force_model == "gemini-2.5-flash":
-        target_model_name = "gemini-2.5-flash"
-    elif force_model in ("gemini-3.1-flash-lite", "gemini-2.5-flash-lite"):
-        target_model_name = force_model
-    elif force_model:
+    # 최종 운영 모델 매핑 (기본값: gemini-3.5-flash-lite, 정밀 분석: gemini-3.8-flash)
+    # 자막 길이에 따른 자동 분기는 전면 제거하고 일관된 단일 호출 A+ 2차 프롬프트 적용
+    if force_model:
         target_model_name = force_model
     else:
-        # 자막 길이에 따라 비용 효율적인 모델 선택 (30,000자 기준 자동 모드)
-        # 1차 업그레이드 전략: 일반 영상(<=3만 자)은 신형 3.1 Flash-Lite, 긴 대본(>3만 자)은 2.5 Flash
-        target_model_name = "gemini-3.1-flash-lite" if len(transcript) <= 30000 else "gemini-2.5-flash"
+        target_model_name = "gemini-3.5-flash-lite"
     
-    print(f"[DEBUG] 자막 길이: {len(transcript)}자 -> 사용 모델: {target_model_name}, Gemini")
+    print(f"[DEBUG] 자막 길이: {len(transcript):,}자 -> 사용 모델: {target_model_name} (Gemini A+ 2차 단일 호출)")
     
     try:
         response_text, model_name = _call_gemini(transcript, api_key, target_model_name)
-        print(f"[DEBUG] Gemini response (first 500 chars): {response_text[:500]}")
         return _parse_analysis_response(response_text, model_name)
     except Exception as e:
         print(f"[DEBUG] Gemini API error: {e}")
@@ -2268,8 +2275,7 @@ def render_video_card(video: dict, user_id: int):
             def on_retry():
                 with _analysis_lock:
                     _analysis_status.pop(vid, None)
-                cur_mode = st.session_state.get('global_new_video_pipeline_mode', '자동 분석 (기본값)')
-                submit_analysis(vid, st.session_state.get('api_key', ''), user_id=user_id, channel_title=video.get('channel_title'), pipeline_mode=cur_mode)
+                submit_analysis(vid, st.session_state.get('api_key', ''), user_id=user_id, channel_title=video.get('channel_title'))
                 st.toast(f"📝 '{title[:20]}...' 재시도!", icon="🔄")
             st.button("🔄 재시도 (실패)", key=f"retry_{vid}", on_click=on_retry, use_container_width=True)
         with btn_col2:
@@ -2282,9 +2288,8 @@ def render_video_card(video: dict, user_id: int):
                 if not api_key:
                     st.toast("❌ API Key를 먼저 입력하세요.", icon="⚠️")
                     return
-                cur_mode = st.session_state.get('global_new_video_pipeline_mode', '자동 분석 (기본값)')
                 # published_at 값을 전달하여 DB 저장 시 업로드 시간 기록
-                submit_analysis(vid, api_key, user_id=user_id, published_at=video.get('published_at'), channel_title=video.get('channel_title'), pipeline_mode=cur_mode)
+                submit_analysis(vid, api_key, user_id=user_id, published_at=video.get('published_at'), channel_title=video.get('channel_title'))
                 st.toast(f"📝 '{title[:20]}...' 분석 대기열 추가!", icon="🚀")
             st.button("🔍 분석", key=f"analyze_{vid}", on_click=on_analyze, use_container_width=True)
         with btn_col2:
@@ -2974,9 +2979,8 @@ def main():
                 st.markdown("---")
                 st.info("💡 모델을 변경하여 이 영상을 다시 분석하고 결과를 덮어씁니다.")
                 _reanalyze_options = [
-                    "Gemini 3.1 Flash Lite (신형 고효율)",
-                    "Gemini 2.5 Flash Lite (초경량)",
-                    "Gemini 2.5 Flash (고품질/긴 대본)"
+                    "Gemini 3.5 Flash-Lite (기본 분석·권장)",
+                    "Gemini 3.8 Flash (정밀 분석·고비용)"
                 ]
                 if st.session_state.get('qwen_api_key'):
                     _reanalyze_options.append("Qwen Flash (저비용, 고성능)")
@@ -2986,23 +2990,13 @@ def main():
                     index=0,
                     key="reanalyze_model_select"
                 )
-                re_pipeline_mode = st.radio(
-                    "분석 방식",
-                    options=["자동 분석 (기본값)", "빠른 분석 (A안)", "심층 분석 (D안)"],
-                    index=0,
-                    horizontal=True,
-                    help="• 자동 분석 (기본값): 자막 15,000자 이상 시 D안 심층 분석, 미만 시 A안 빠른 분석 자동 선택\n• 빠른 분석 (A안): 자막 길이와 관계없이 빠른 핵심 요약\n• 심층 분석 (D안): 팩트와 수치, 반대 관점을 정밀 보존하는 주제별 마스터 리포트",
-                    key="reanalyze_pipeline_mode_select"
-                )
                 if st.button("🚀 선택한 모델로 다시 돌리기", type="primary"):
                     if "Qwen" in re_model_opt:
                         force_val = "qwen-flash"
-                    elif "2.5 Flash Lite" in re_model_opt:
-                        force_val = "gemini-2.5-flash-lite"
-                    elif "2.5 Flash" in re_model_opt or "고품질" in re_model_opt:
-                        force_val = "gemini-2.5-flash"
+                    elif "3.8 Flash" in re_model_opt or "정밀 분석" in re_model_opt:
+                        force_val = "gemini-3.8-flash"
                     else:
-                        force_val = "gemini-3.1-flash-lite"
+                        force_val = "gemini-3.5-flash-lite"
                     api_key = st.session_state.get('api_key', '')
                     if not api_key and force_val not in QWEN_MODELS:
                         st.error("API Key가 설정되어 있지 않습니다.")
@@ -3012,8 +3006,7 @@ def main():
                                 transcript = get_transcript(insight['video_id'])
                                 new_title, new_cat, new_analysis, new_model_name = analyze_with_gemini(
                                     transcript, api_key, force_model=force_val,
-                                    qwen_api_key=st.session_state.get('qwen_api_key', ''),
-                                    pipeline_mode=re_pipeline_mode
+                                    qwen_api_key=st.session_state.get('qwen_api_key', '')
                                 )
                                 
                                 conn = sqlite3.connect(DB_PATH)
@@ -3054,24 +3047,12 @@ def main():
             label_visibility="collapsed"
         )
         
-        # 분석 방식 선택 UI (자동 분석 기본값)
-        selected_pipeline_mode = st.radio(
-            "⚙️ 분석 방식 선택",
-            options=["자동 분석 (기본값)", "빠른 분석 (A안)", "심층 분석 (D안)"],
-            index=0,
-            horizontal=True,
-            help="• 자동 분석 (기본값): 자막 15,000자 이상 시 D안 심층 분석, 미만 시 A안 빠른 분석 자동 선택\n• 빠른 분석 (A안): 자막 길이와 관계없이 핵심 요약 리포트 생성\n• 심층 분석 (D안): 팩트와 수치, 반대 관점을 정밀 보존하는 주제별 마스터 리포트 생성",
-            key="direct_url_pipeline_mode"
-        )
-        
         col_model, col_btn = st.columns([4, 1])
         with col_model:
             # Qwen API 키가 있으면 Qwen 옵션도 표시
             _model_options = [
-                "자동 (길이 최적화: 3.1 Flash Lite / 2.5 Flash)",
-                "Gemini 3.1 Flash Lite (신형 고효율, 권장)",
-                "Gemini 2.5 Flash Lite (초경량)",
-                "Gemini 2.5 Flash (고품질/긴 대본)"
+                "Gemini 3.5 Flash-Lite (기본 분석·권장)",
+                "Gemini 3.8 Flash (정밀 분석·고비용)"
             ]
             if st.session_state.get('qwen_api_key'):
                 _model_options.append("Qwen Flash (저비용, 고성능)")
@@ -3114,12 +3095,10 @@ def main():
                     force_model_val = None
                     if "Qwen" in selected_model_option:
                         force_model_val = "qwen-flash"
-                    elif "3.1 Flash Lite" in selected_model_option:
-                        force_model_val = "gemini-3.1-flash-lite"
-                    elif "2.5 Flash Lite" in selected_model_option:
-                        force_model_val = "gemini-2.5-flash-lite"
-                    elif "2.5 Flash" in selected_model_option or "고품질" in selected_model_option:
-                        force_model_val = "gemini-2.5-flash"
+                    elif "3.8 Flash" in selected_model_option or "정밀 분석" in selected_model_option:
+                        force_model_val = "gemini-3.8-flash"
+                    else:
+                        force_model_val = "gemini-3.5-flash-lite"
                         
                     video_meta = {"video_id": video_id}
                     title, category, analysis_result, model_name = analyze_with_gemini(
@@ -3127,7 +3106,6 @@ def main():
                         st.session_state['api_key'],
                         force_model=force_model_val,
                         qwen_api_key=st.session_state.get('qwen_api_key', ''),
-                        pipeline_mode=selected_pipeline_mode,
                         video_meta=video_meta
                     )
                 
@@ -3277,16 +3255,6 @@ def main():
                     if active_count > 0:
                         if st.button("🔄 상태 갱신", key="refresh_status"):
                             st.rerun()
-                
-                # 분석 방식 선택 UI (자동 분석 기본값)
-                st.radio(
-                    "⚙️ 분석 방식 선택",
-                    options=["자동 분석 (기본값)", "빠른 분석 (A안)", "심층 분석 (D안)"],
-                    index=0,
-                    horizontal=True,
-                    help="• 자동 분석 (기본값): 자막 15,000자 이상 시 D안 심층 분석, 미만 시 A안 빠른 분석 자동 선택\n• 빠른 분석 (A안): 자막 길이와 관계없이 핵심 요약 리포트 생성\n• 심층 분석 (D안): 팩트와 수치, 반대 관점을 정밀 보존하는 주제별 마스터 리포트 생성",
-                    key="global_new_video_pipeline_mode"
-                )
                 
                 # 3열 그리드
                 cols = st.columns(3)
