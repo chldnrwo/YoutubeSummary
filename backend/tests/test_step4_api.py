@@ -467,6 +467,11 @@ def test_factsheet_newspaper_summary(app_env, monkeypatch):
     ig = api.get("/api/summary", params={"days": 28, "source": "instagram"}).json()
     assert len(yt["items"]) + len(ig["items"]) == len(s["items"])
     assert api.get("/api/summary", params={"days": 28, "source": "x"}).status_code == 422
+    # 기간 직접 지정(start_date ~ end_date) 검증
+    ranged = api.get("/api/summary", params={"start_date": "2026-07-01", "end_date": "2026-07-31", "source": "all"}).json()
+    assert ranged == json.loads(json.dumps(insights.summary_data(app_env.db, 1, start_date="2026-07-01", end_date="2026-07-31", source="all")))
+    assert api.get("/api/summary", params={"start_date": "2026-07-10", "end_date": "2026-07-01"}).status_code == 422
+    assert api.get("/api/summary", params={"start_date": "2026-07-10"}).status_code == 422
 
     r = api.post("/api/newspapers", json={"start": "2026-11-01", "end": "2026-11-07"}).json()
     assert api.post("/api/newspapers", json={"start": "2026-11-01", "end": "2026-11-07"}).json()["job_id"] == r["job_id"]

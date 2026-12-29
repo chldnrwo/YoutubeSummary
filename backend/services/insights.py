@@ -6,12 +6,13 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from backend.core.db import get_conn, rows_to_dicts, transaction
 from backend.services.display import normalize_for_detail, summary_block
 
+KST = timezone(timedelta(hours=9))
 LIST_COLUMNS = "id, video_id, video_url, title, created_at, published_at, category, channel_title"
 
 
@@ -195,17 +196,38 @@ def unhide_video(db: Path, user_id: int, video_id: str) -> None:
 
 
 # ------------------------------------------------------------------ 요약 데이터 화면
-def summary_data(db: Path, user_id: int, days: int, channels: list[str] | None = None,
-                 now: datetime | None = None, source: str = "all") -> dict:
-    """레거시 '요약 데이터' 화면과 동일한 필터(created_at UTC 기준 최근 N일)·포맷.
+def _parse_date(val: date | str) -> date:
+    return val if isinstance(val, date) and not isinstance(val, datetime) else date.fromisoformat(str(val))
+
+
+def summary_data(db: Path, user_id: int, days: int | None = 3, channels: list[str] | None = None,
+                 now: datetime | None = None, source: str = "all",
+                 start_date: date | str | None = None, end_date: date | str | None = None) -> dict:
+    """레거시 '요약 데이터' 화면과 동일한 필터·포맷.
+    - start_date/end_date가 주어지면 KST 달력일 [start_date 00:00:00, end_date 23:59:59]를 UTC로 환산해 created_at을 필터링
+    - 그렇지 않으면 기존대로 created_at UTC 기준 최근 N일(days) 필터링
     source: 'youtube'(ig: 제외) | 'instagram'(ig:만) | 'all'(레거시 동작, 기본)"""
-    now = now or datetime.utcnow()
-    cutoff = (now - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
     src_sql = {"youtube": " AND video_id NOT LIKE 'ig:%'", "instagram": " AND video_id LIKE 'ig:%'"}.get(source, "")
-    rows = rows_to_dicts(get_conn(db).execute(f"""
-        SELECT id, video_id, title, analysis_result, created_at, published_at, channel_title
-        FROM insights WHERE user_id = ? AND substr(created_at,1,19) >= ?{src_sql}
-        ORDER BY created_at DESC, id DESC""", (user_id, cutoff)))
+    if start_date is not None or end_date is not None:
+        if start_date is None or end_date is None:
+            raise ValueError("시작일과 종료일을 모두 입력해 주세요.")
+        sd, ed = _parse_date(start_date), _parse_date(end_date)
+        if sd > ed:
+            raise ValueError("시작일이 종료일보다 늦습니다.")
+        # KST 달력일 [sd 00:00:00, ed+1일 00:00:00) → UTC 문자열 경계로 변환
+        start_utc = datetime(sd.year, sd.month, sd.day, tzinfo=KST).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        end_utc_excl = (datetime(ed.year, ed.month, ed.day, tzinfo=KST) + timedelta(days=1)).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        rows = rows_to_dicts(get_conn(db).execute(f"""
+            SELECT id, video_id, title, analysis_result, created_at, published_at, channel_title
+            FROM insights WHERE user_id = ? AND substr(created_at,1,19) >= ? AND substr(created_at,1,19) < ?{src_sql}
+            ORDER BY created_at DESC, id DESC""", (user_id, start_utc, end_utc_excl)))
+    else:
+        now = now or datetime.utcnow()
+        cutoff = (now - timedelta(days=days if days is not None else 3)).strftime("%Y-%m-%d %H:%M:%S")
+        rows = rows_to_dicts(get_conn(db).execute(f"""
+            SELECT id, video_id, title, analysis_result, created_at, published_at, channel_title
+            FROM insights WHERE user_id = ? AND substr(created_at,1,19) >= ?{src_sql}
+            ORDER BY created_at DESC, id DESC""", (user_id, cutoff)))
     all_channels = sorted({r["channel_title"] for r in rows if r["channel_title"]})
     if channels:
         rows = [r for r in rows if r["channel_title"] in channels]

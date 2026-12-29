@@ -42,11 +42,21 @@ def publish(body: NewspaperIn, user: SessionUser = Depends(current_user), settin
 
 
 @router.get("/summary")
-def summary(days: int = 3, channels: list[str] | None = Query(None),
+def summary(days: int = 3,
+            start_date: date | None = None,
+            end_date: date | None = None,
+            channels: list[str] | None = Query(None),
             source: Literal["youtube", "instagram", "all"] = "youtube",
             user: SessionUser = Depends(current_user), settings: Settings = Depends(get_app_settings)):
-    """레거시 '요약 데이터' 화면: 최근 N일(3/7/14/28) 저장분, 채널 필터, 내보내기 텍스트(full_text) 동일 포맷.
+    """레거시 '요약 데이터' 화면: 최근 N일(3/7/14/28) 또는 직접 지정 기간(start_date~end_date, KST 날짜 기준) 저장분, 채널 필터, 내보내기 텍스트(full_text) 동일 포맷.
     source 기본값은 youtube(인스타 릴스 제외), instagram/all로 전환"""
+    if start_date is not None or end_date is not None:
+        if start_date is None or end_date is None:
+            raise HTTPException(422, "시작일과 종료일을 모두 입력해 주세요.")
+        if start_date > end_date:
+            raise HTTPException(422, "시작일이 종료일보다 늦습니다.")
+        return insights.summary_data(settings.db_path, user.user_id, channels=channels, source=source,
+                                     start_date=start_date, end_date=end_date)
     if days not in (3, 7, 14, 28):
         raise HTTPException(422, "days는 3, 7, 14, 28 중 하나입니다.")
     return insights.summary_data(settings.db_path, user.user_id, days, channels, source=source)
