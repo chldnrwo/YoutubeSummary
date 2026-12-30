@@ -340,8 +340,9 @@ def test_feed_cache_refresh_and_feed_analysis(app_env, monkeypatch):
     v0 = api.get("/api/feed", params={"days": 7}).json()["videos"][0]
     assert v0["status"] == "done"
     row = sqlite3.connect(app_env.db).execute(
-        "SELECT channel_title, published_at, video_url, model_name FROM insights WHERE video_id='feedvid0000'").fetchone()
-    assert row == ("채널0", vids[0]["published_at"], "https://www.youtube.com/watch?v=feedvid0000", "gemini-3.5-flash-lite")
+        "SELECT id, channel_title, published_at, video_url, model_name FROM insights WHERE video_id='feedvid0000'").fetchone()
+    assert v0["insight_id"] == row[0]
+    assert row[1:] == ("채널0", vids[0]["published_at"], "https://www.youtube.com/watch?v=feedvid0000", "gemini-3.5-flash-lite")
 
 
 # ---------------------------------------------------------------- RAG 스트리밍

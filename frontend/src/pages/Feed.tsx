@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { qk, submitAnalysis, useFeed, useJob } from '../api/hooks'
@@ -10,23 +11,23 @@ const PERIODS = [3, 7, 14, 30]
 function Card({ v, feedKey }: { v: FeedVideo; feedKey: QueryKey }) {
   const qc = useQueryClient()
   const { toast, watch } = useToast()
-  const setStatus = (status: FeedVideo['status']) =>
-    qc.setQueryData<FeedData>(feedKey, (d) => d && { ...d, videos: d.videos.map((x) => (x.video_id === v.video_id ? { ...x, status } : x)) })
+  const patchVideo = (patch: Partial<FeedVideo>) =>
+    qc.setQueryData<FeedData>(feedKey, (d) => d && { ...d, videos: d.videos.map((x) => (x.video_id === v.video_id ? { ...x, ...patch } : x)) })
 
   const analyze = async () => {
-    setStatus('queued')
+    patchVideo({ status: 'queued' })
     try {
       const r = await submitAnalysis({ video_id: v.video_id })
       watch(r.job_id, `'${v.title.slice(0, 20)}...' 분석`)
       toast({ kind: 'info', text: `📝 '${v.title.slice(0, 20)}...' 분석 대기열 추가!` })
     } catch (e: any) {
       if (e.detail?.code === 'already_analyzed') {
-        setStatus('done')
+        patchVideo({ status: 'done', insight_id: e.detail?.insight_id ?? v.insight_id ?? null })
         qc.invalidateQueries({ queryKey: ['feed'] })
         toast({ kind: 'info', text: 'ℹ️ 이미 분석한 영상입니다.' })
         return
       }
-      setStatus('error')
+      patchVideo({ status: 'error' })
       toast({ kind: 'error', text: e.message })
     }
   }
@@ -54,7 +55,11 @@ function Card({ v, feedKey }: { v: FeedVideo; feedKey: QueryKey }) {
       <div className="video-title" title={v.title}>{v.title}</div>
       <div className="video-channel">📺 {v.channel_title} • 📅 {v.published_at.slice(0, 10)}</div>
       <div className="video-actions">
-        {v.status === 'done' && <button className="btn btn-block" disabled>✅ 분석 완료</button>}
+        {v.status === 'done' && (
+          v.insight_id != null
+            ? <Link className="btn btn-block" to={`/insights/${v.insight_id}`}>✅ 요약 바로가기</Link>
+            : <button className="btn btn-block" disabled>✅ 분석 완료</button>
+        )}
         {(v.status === 'queued' || v.status === 'running') && <button className="btn btn-block" disabled>⏳ 분석 중...</button>}
         {v.status === 'error' && <button className="btn btn-block" onClick={analyze}>🔄 재시도 (실패)</button>}
         {(v.status == null || v.status === 'cancelled') && <button className="btn btn-primary btn-block" onClick={analyze}>🔍 분석</button>}

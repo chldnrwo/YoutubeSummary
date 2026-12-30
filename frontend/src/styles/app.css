@@ -126,7 +126,7 @@ thead th { position: sticky; top: 0; background: var(--panel); }
   font: inherit; font-size: 0.92rem; padding: 0.45rem 0.85rem; border-radius: 8px; cursor: pointer;
   border: 1px solid var(--border); background: var(--panel); color: var(--text); white-space: nowrap;
 }
-.btn:hover:not(:disabled) { border-color: var(--accent); }
+.btn:hover:not(:disabled) { border-color: var(--accent); text-decoration: none; }
 .btn:disabled { opacity: 0.55; cursor: default; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--accent); }

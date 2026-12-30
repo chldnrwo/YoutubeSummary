@@ -1,27 +1,24 @@
-# 운영 배포 — **수동 실행 전용** (main 병합/push로는 배포되지 않음)
+# 운영 배포 — main 푸시 후 CI가 성공하면 자동으로 신규 스택(new)을 배포합니다.
+# 필요 시 Actions 탭에서 수동 실행(workflow_dispatch)으로 재배포하거나 legacy 전환도 가능합니다.
 #
-# 병합과 배포를 분리했습니다. 배포하려면 Actions 탭에서 이 워크플로를 직접 실행하고,
-# `confirm`에 DEPLOY를 입력해야 합니다. 추가로 GitHub 저장소 설정에서 `production` 환경에
-# Required reviewers(수동 승인자)를 지정하면 승인 없이는 시작되지 않습니다 (사용자 설정 필요, RUNBOOK 0절).
-#
-# target:
-#   legacy — 기존 방식(Streamlit 서비스 재시작)
-#   new    — 신규 스택(FastAPI + Worker + Chroma). 사전에 RUNBOOK 4절의 최초 전환(서비스 설치·Nginx)이 끝나 있어야 함
-name: Deploy (manual)
+# 참고: GitHub 저장소 Settings → Environments → production 에
+# Required reviewers(수동 승인자)가 켜져 있으면 승인 클릭이 1회 필요합니다.
+# 완전 무클릭 자동 배포를 원하면 production 환경의 Required reviewers 체크만 해제하세요.
+name: Deploy
 
 on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       target:
-        description: "배포 대상 (legacy | new)"
+        description: "배포 대상 (new | legacy)"
         required: true
-        default: legacy
+        default: new
         type: choice
-        options: [legacy, new]
-      confirm:
-        description: "운영 배포를 확인하려면 DEPLOY 입력"
-        required: true
-        type: string
+        options: [new, legacy]
 
 concurrency:
   group: production-deploy
@@ -29,18 +26,32 @@ concurrency:
 
 jobs:
   guard:
+    # main push에 대한 CI 성공 또는 수동 실행일 때만 진행 (PR·실패 CI는 건너뜀)
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
+    outputs:
+      target: ${{ steps.resolve.outputs.target }}
+      sha: ${{ steps.resolve.outputs.sha }}
     steps:
-      - name: 확인 문구 검사
+      - name: 배포 대상·커밋 결정
+        id: resolve
         run: |
-          [ "${{ inputs.confirm }}" = "DEPLOY" ] || { echo "confirm에 DEPLOY를 입력해야 배포합니다."; exit 1; }
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            echo "target=new" >> "$GITHUB_OUTPUT"
+            echo "sha=${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "target=${{ inputs.target }}" >> "$GITHUB_OUTPUT"
+            echo "sha=origin/main" >> "$GITHUB_OUTPUT"
+          fi
 
   build-frontend:
     needs: guard
-    if: inputs.target == 'new'
+    if: needs.guard.outputs.target == 'new'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
       - uses: actions/setup-node@v4
         with: { node-version: "20", cache: npm, cache-dependency-path: frontend/package-lock.json }
       - working-directory: frontend
@@ -50,16 +61,16 @@ jobs:
 
   deploy:
     needs: [guard, build-frontend]
-    if: ${{ always() && needs.guard.result == 'success' && (needs.build-frontend.result == 'success' || needs.build-frontend.result == 'skipped') }}
+    if: ${{ always() && !cancelled() && needs.guard.result == 'success' && (needs.build-frontend.result == 'success' || needs.build-frontend.result == 'skipped') }}
     runs-on: ubuntu-latest
-    environment: production   # 수동 승인자 지정 필요
+    environment: production
     steps:
       - name: Upload frontend (new)
-        if: inputs.target == 'new'
+        if: needs.guard.outputs.target == 'new'
         uses: actions/download-artifact@v4
         with: { name: dist, path: dist }
       - name: Copy frontend (new)
-        if: inputs.target == 'new'
+        if: needs.guard.outputs.target == 'new'
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.ORACLE_HOST }}
@@ -74,7 +85,7 @@ jobs:
           host: ${{ secrets.ORACLE_HOST }}
           username: ${{ secrets.ORACLE_USER }}
           key: ${{ secrets.ORACLE_SSH_KEY }}
-          envs: TARGET
+          envs: TARGET,DEPLOY_REF
           script: |
             set -e
             cd /home/ubuntu/YoutubeSummary
@@ -83,7 +94,7 @@ jobs:
             mkdir -p backups
             TS=$(date +%Y%m%d_%H%M%S)
             venv/bin/python -c "import sqlite3,sys; s=sqlite3.connect('insights.db'); d=sqlite3.connect(sys.argv[1]); s.backup(d)" backups/insights_$TS.db
-            git fetch origin && git reset --hard origin/main
+            git fetch origin && git reset --hard "$DEPLOY_REF"
             venv/bin/pip install -r requirements.txt
             if [ "$TARGET" = "new" ]; then
               rm -rf frontend/dist.old && { [ -d frontend/dist ] && mv frontend/dist frontend/dist.old || true; } && mv frontend/dist.new frontend/dist
@@ -96,4 +107,5 @@ jobs:
               sudo systemctl status insight-pipeline.service --no-pager
             fi
         env:
-          TARGET: ${{ inputs.target }}
+          TARGET: ${{ needs.guard.outputs.target }}
+          DEPLOY_REF: ${{ needs.guard.outputs.sha }}

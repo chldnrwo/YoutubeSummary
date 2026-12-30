@@ -45,3 +45,12 @@ def filter_videos(videos: list[dict], days: int, hidden: set[str], now: datetime
 
 def analyzed_video_ids(db: Path, user_id: int) -> set[str]:
     return {r[0] for r in get_conn(db).execute("SELECT DISTINCT video_id FROM insights WHERE user_id = ?", (user_id,))}
+
+
+def analyzed_insight_ids(db: Path, user_id: int) -> dict[str, int]:
+    """사용자별 분석 완료 video_id → 가장 최근 insight id 매핑"""
+    rows = get_conn(db).execute(
+        "SELECT video_id, MAX(id) FROM insights WHERE user_id = ? GROUP BY video_id",
+        (user_id,),
+    )
+    return {r[0]: r[1] for r in rows}

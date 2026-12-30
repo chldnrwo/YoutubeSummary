@@ -166,10 +166,12 @@ def get_feed(days: int = 7, user: SessionUser = Depends(current_user),
         else:
             refresh_job, _ = jobq.enqueue(db, "refresh_feed", {}, user_id=uid, dedupe_key=f"feed:{uid}", max_attempts=2)
     videos = feed.filter_videos(cached[0], days, insights.hidden_ids(db, uid)) if cached else []
-    done = feed.analyzed_video_ids(db, uid)
+    done = feed.analyzed_insight_ids(db, uid)
     job_status = jobq.active_video_status(db, uid)
     for v in videos:
-        v["status"] = "done" if v["video_id"] in done else job_status.get(v["video_id"])
+        iid = done.get(v["video_id"])
+        v["status"] = "done" if iid is not None else job_status.get(v["video_id"])
+        v["insight_id"] = iid
     return {"videos": videos, "fetched_at": cached[1] if cached else None, "refresh_job_id": refresh_job,
             "refresh_error": refresh_error}
 

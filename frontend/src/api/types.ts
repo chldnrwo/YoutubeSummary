@@ -59,6 +59,7 @@ export type FeedVideo = {
   thumbnail: string
   published_at: string
   status: JobStatus | null
+  insight_id?: number | null
 }
 export type Feed = { videos: FeedVideo[]; fetched_at: number | null; refresh_job_id: number | null; refresh_error?: string | null }
 
